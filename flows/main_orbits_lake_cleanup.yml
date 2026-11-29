@@ -1,0 +1,33 @@
+id: lake_cleanup
+namespace: orbits
+description: |
+  Delete merged ingest branches and failed ones older than 7 days (FR-WAP3).
+  Runs in the pipeline image; exit codes are documented in validate/pipeline.py
+  (2 = source refused: review, never retried; 3 = transient: the next cycle retries).
+
+concurrency:
+  limit: 1
+  behavior: CANCEL
+
+tasks:
+  - id: run
+    type: io.kestra.plugin.scripts.shell.Commands
+    containerImage: otp-pipeline:dev
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      pullPolicy: NEVER
+      networkMode: orbital-traffic-platform_default
+      volumes:
+        - "{{ envs.otp_home }}/data:/app/data"
+        - "{{ envs.otp_home }}/.env:/app/.env:ro"
+    env:
+      LAKEFS_ENDPOINT: http://lakefs:8000
+      NATS_URL: nats://nats:4222
+    commands:
+      - cd /app && python -m validate.cleanup
+
+triggers:
+  - id: daily
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "41 3 * * *"
+    timezone: UTC

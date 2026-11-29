@@ -1,7 +1,8 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-COMPOSE := docker compose --profile lake --profile stream
+COMPOSE := docker compose --profile lake --profile stream --profile orchestrate
+export OTP_HOME := $(CURDIR)
 
 .PHONY: help setup lint format typecheck test test-integration check env up down ps logs lake-init ingest validate publish cleanup
 
@@ -45,10 +46,13 @@ env: .env ## Generate .env with random local secrets (kept if it exists)
 	    echo "S3_SECRET_ACCESS_KEY=$$(openssl rand -hex 20)"; \
 	    echo "LAKEFS_ACCESS_KEY_ID=AKIA$$(openssl rand -hex 8 | tr a-f A-F)"; \
 	    echo "LAKEFS_SECRET_ACCESS_KEY=$$(openssl rand -hex 20)"; \
+	    echo "KESTRA_DB_PASSWORD=$$(openssl rand -hex 24)"; \
+	    echo "KESTRA_ADMIN_USER=admin@example.com"; \
+	    echo "KESTRA_ADMIN_PASSWORD=Otp9$$(openssl rand -hex 12)"; \
 	} > $@
 	@echo "wrote $@"
 
-up: .env ## Start the platform and wait until healthy
+up: .env image ## Start the platform and wait until healthy
 	$(COMPOSE) up -d --wait --wait-timeout 180
 
 down: ## Stop the platform (data volumes are kept)
