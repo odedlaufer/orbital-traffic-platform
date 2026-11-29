@@ -1,0 +1,151 @@
+name: orbital-traffic-platform
+
+# Profiles (PRD 8.1): lake | compute | stream | serve.
+# Images are pinned by tag + digest (ENG-2). Secrets come from .env (`make env`).
+
+x-lakefs-env: &lakefs-env
+  LAKEFS_DATABASE_TYPE: postgres
+  LAKEFS_DATABASE_POSTGRES_CONNECTION_STRING: postgres://lakefs:${POSTGRES_PASSWORD:?run `make env` first}@postgres:5432/lakefs?sslmode=disable
+  LAKEFS_AUTH_ENCRYPT_SECRET_KEY: ${LAKEFS_ENCRYPT_SECRET_KEY:?run `make env` first}
+  LAKEFS_BLOCKSTORE_TYPE: s3
+  LAKEFS_BLOCKSTORE_S3_ENDPOINT: http://seaweedfs:8333
+  LAKEFS_BLOCKSTORE_S3_FORCE_PATH_STYLE: "true"
+  LAKEFS_BLOCKSTORE_S3_DISCOVER_BUCKET_REGION: "false"
+  LAKEFS_BLOCKSTORE_S3_REGION: us-east-1
+  LAKEFS_BLOCKSTORE_S3_CREDENTIALS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?run `make env` first}
+  LAKEFS_BLOCKSTORE_S3_CREDENTIALS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?run `make env` first}
+  LAKEFS_STATS_ENABLED: "false"
+  LAKEFS_LOGGING_LEVEL: INFO
+
+services:
+  # ------------------------------------------------------------------ lake
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9
+    profiles: [lake]
+    command:
+      - server
+      - -dir=/data
+      - -ip=seaweedfs
+      - -ip.bind=0.0.0.0
+      - -master.volumeSizeLimitMB=1024
+      - -volume.max=0
+      - -s3
+      - -s3.port=8333
+      - -s3.config=/etc/seaweedfs/s3.json
+    configs:
+      - source: seaweedfs_s3
+        target: /etc/seaweedfs/s3.json
+    volumes:
+      - seaweedfs_data:/data
+    ports:
+      - "127.0.0.1:8333:8333"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  seaweedfs-init:
+    image: chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9
+    profiles: [lake]
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        shell() { weed shell -master=seaweedfs:9333 -filer=seaweedfs:8888; }
+        if echo "s3.bucket.list" | shell | grep -qw "$$LAKEFS_BUCKET"; then
+          echo "bucket $$LAKEFS_BUCKET already exists"
+        else
+          echo "s3.bucket.create -name $$LAKEFS_BUCKET" | shell
+          echo "s3.bucket.list" | shell | grep -qw "$$LAKEFS_BUCKET"
+          echo "bucket $$LAKEFS_BUCKET created"
+        fi
+    environment:
+      LAKEFS_BUCKET: lakefs-data
+    restart: "no"
+
+  postgres:
+    image: postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    profiles: [lake]
+    environment:
+      POSTGRES_USER: lakefs
+      POSTGRES_DB: lakefs
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run `make env` first}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "lakefs", "-d", "lakefs"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  lakefs-setup:
+    image: treeverse/lakefs:1.88.0@sha256:237a17c6b2d85ba71912aaf82ac61f17dcb4c1884301ff4638bd3d55fa4cb4d0
+    profiles: [lake]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *lakefs-env
+      ADMIN_ACCESS_KEY_ID: ${LAKEFS_ACCESS_KEY_ID:?run `make env` first}
+      ADMIN_SECRET_ACCESS_KEY: ${LAKEFS_SECRET_ACCESS_KEY:?run `make env` first}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -u
+        if out=$$(/app/lakefs setup --user-name admin \
+              --access-key-id "$$ADMIN_ACCESS_KEY_ID" \
+              --secret-access-key "$$ADMIN_SECRET_ACCESS_KEY" 2>&1); then
+          echo "lakefs setup: admin created"
+        elif echo "$$out" | grep -qi 'already'; then
+          echo "lakefs setup: already initialized"
+        else
+          echo "$$out"
+          exit 1
+        fi
+    restart: "no"
+
+  lakefs:
+    image: treeverse/lakefs:1.88.0@sha256:237a17c6b2d85ba71912aaf82ac61f17dcb4c1884301ff4638bd3d55fa4cb4d0
+    profiles: [lake]
+    command: ["run"]
+    depends_on:
+      lakefs-setup:
+        condition: service_completed_successfully
+      seaweedfs-init:
+        condition: service_completed_successfully
+    environment: *lakefs-env
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8000/_health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+configs:
+  seaweedfs_s3:
+    content: |
+      {
+        "identities": [
+          {
+            "name": "lakefs",
+            "credentials": [
+              { "accessKey": "${S3_ACCESS_KEY_ID:?run `make env` first}", "secretKey": "${S3_SECRET_ACCESS_KEY:?run `make env` first}" }
+            ],
+            "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+          }
+        ]
+      }
+
+volumes:
+  seaweedfs_data:
+  postgres_data:
