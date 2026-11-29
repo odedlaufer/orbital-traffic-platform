@@ -1,0 +1,36 @@
+[project]
+name = "orbital-traffic-platform"
+version = "0.1.0"
+description = "Space situational awareness data platform: catalog ingestion, conjunction screening and space weather on public orbital data."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+authors = [{ name = "Oded Laufer", email = "odedlaufer1@gmail.com" }]
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.7",
+    "ruff>=0.17",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # flake8-bugbear
+    "UP",   # pyupgrade
+    "SIM",  # flake8-simplify
+    "N",    # pep8-naming
+    "PL",   # pylint
+    "RUF",  # ruff-specific
+]
