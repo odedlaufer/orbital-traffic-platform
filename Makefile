@@ -1,10 +1,14 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help setup lint format
+COMPOSE := docker compose --profile lake
+
+.PHONY: help setup lint format env up down ps logs
 
 help: ## List targets
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
+
+# ---------------------------------------------------------------- dev
 
 setup: ## Install the locked toolchain and git hooks
 	uv sync --frozen
@@ -17,3 +21,30 @@ lint: ## Lint and check formatting
 format: ## Fix lint issues and format
 	uv run --frozen ruff check --fix .
 	uv run --frozen ruff format .
+
+# ---------------------------------------------------------------- platform
+
+env: .env ## Generate .env with random local secrets (kept if it exists)
+
+.env:
+	@umask 077; { \
+	    echo "POSTGRES_PASSWORD=$$(openssl rand -hex 24)"; \
+	    echo "LAKEFS_ENCRYPT_SECRET_KEY=$$(openssl rand -hex 32)"; \
+	    echo "S3_ACCESS_KEY_ID=AKIA$$(openssl rand -hex 8 | tr a-f A-F)"; \
+	    echo "S3_SECRET_ACCESS_KEY=$$(openssl rand -hex 20)"; \
+	    echo "LAKEFS_ACCESS_KEY_ID=AKIA$$(openssl rand -hex 8 | tr a-f A-F)"; \
+	    echo "LAKEFS_SECRET_ACCESS_KEY=$$(openssl rand -hex 20)"; \
+	} > $@
+	@echo "wrote $@"
+
+up: .env ## Start the platform and wait until healthy
+	$(COMPOSE) up -d --wait --wait-timeout 180
+
+down: ## Stop the platform (data volumes are kept)
+	$(COMPOSE) down
+
+ps: ## Show service state and health
+	$(COMPOSE) ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
+
+logs: ## Follow platform logs
+	$(COMPOSE) logs -f --tail=100
