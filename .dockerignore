@@ -1,0 +1,8 @@
+# Only what the pipeline image needs; never .env or data/.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!ingest/
+!validate/
+**/__pycache__

@@ -153,6 +153,19 @@ services:
       retries: 30
     restart: unless-stopped
 
+  # ------------------------------------------------------------------ jobs
+  # One-shot pipeline runs (`make job ARGS=...`); Kestra runs the same image.
+  pipeline:
+    profiles: [jobs]
+    build: .
+    image: otp-pipeline:dev
+    env_file: .env
+    environment:
+      LAKEFS_ENDPOINT: http://lakefs:8000
+      NATS_URL: nats://nats:4222
+    volumes:
+      - ./data:/app/data
+
 configs:
   seaweedfs_s3:
     content: |
