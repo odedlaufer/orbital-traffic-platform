@@ -10,6 +10,7 @@ dependencies = [
     "great-expectations>=1.25.0",
     "httpx>=0.29.0",
     "lakefs>=0.17.0",
+    "nats-py>=2.17.0",
     "numpy>=2.5.5",
     "pyarrow>=26.0.1",
     "pydantic-settings>=2.16.3",

@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-COMPOSE := docker compose --profile lake
+COMPOSE := docker compose --profile lake --profile stream
 
 .PHONY: help setup lint format typecheck test test-integration check env up down ps logs lake-init ingest validate publish
 

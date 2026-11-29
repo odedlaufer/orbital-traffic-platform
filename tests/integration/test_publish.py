@@ -17,6 +17,7 @@ from ingest.lake import get_object
 from ingest.omm import SCHEMA, load_omm_json
 from ingest.run import ingest_gp
 from ingest.silver import SILVER_GP_PREFIX, from_parquet
+from validate.events import CatalogMerged, Emitted
 from validate.physics import REJECTED_SCHEMA
 from validate.publish import audit_and_publish
 
@@ -78,6 +79,45 @@ def test_clean_run_is_merged_with_report(repo: lakefs.Repository, tmp_path: Path
     merge_metadata = main.head.get_commit().metadata or {}
     assert merge_metadata["run_id"] == run.branch
     assert merge_metadata["report"] == result.report_path
+
+
+def test_merge_announces_the_merge_commit(repo: lakefs.Repository, tmp_path: Path) -> None:
+    clock = Clock()
+    body = json.dumps(records()).encode()
+    run = ingest_gp(["g"], client=client(tmp_path, clock, {"g": [body]}), repo=repo, now=clock)
+    assert run.branch is not None
+    announced: list[CatalogMerged] = []
+
+    def notify(event: CatalogMerged) -> Emitted:
+        announced.append(event)
+        return Emitted(stream="CATALOG", seq=1, duplicate=False)
+
+    result = audit_and_publish(repo, run.branch, now=T0, notify=notify)
+
+    assert result.merged
+    [event] = announced
+    assert event.merge_commit == repo.branch("main").head.get_commit().id
+    assert (event.run_id, event.repository) == (run.branch, repo.id)
+    assert event.report == result.report_path
+    assert result.event_error is None
+
+
+def test_failed_announcement_keeps_the_merge_and_is_reported(
+    repo: lakefs.Repository, tmp_path: Path
+) -> None:
+    clock = Clock()
+    body = json.dumps(records()).encode()
+    run = ingest_gp(["g"], client=client(tmp_path, clock, {"g": [body]}), repo=repo, now=clock)
+    assert run.branch is not None
+
+    def unreachable(event: CatalogMerged) -> Emitted:
+        raise ConnectionRefusedError("nats down")
+
+    result = audit_and_publish(repo, run.branch, now=T0, notify=unreachable)
+
+    assert result.merged
+    assert result.event_error == "ConnectionRefusedError: nats down"
+    assert repo.branch("main").object("bronze/gp/g/20261129T093000Z.json").exists()
 
 
 def test_half_the_objects_missing_is_blocked_and_main_untouched(

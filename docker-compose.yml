@@ -131,6 +131,28 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # ---------------------------------------------------------------- stream
+  nats:
+    image: nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+    profiles: [stream]
+    command:
+      - nats-server
+      - --jetstream
+      - --store_dir=/data
+      - --http_port=8222
+      - --server_name=otp-nats
+    volumes:
+      - nats_data:/data
+    ports:
+      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:8222:8222"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
 configs:
   seaweedfs_s3:
     content: |
@@ -149,3 +171,4 @@ configs:
 volumes:
   seaweedfs_data:
   postgres_data:
+  nats_data:
