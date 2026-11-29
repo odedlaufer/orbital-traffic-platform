@@ -74,6 +74,11 @@ validate: .env ## Run DQ checks on an ingest branch: make validate [BRANCH=inges
 publish: .env ## Audit an ingest branch and merge it to main if it passes: make publish [BRANCH=...]
 	uv run --frozen python -m validate.publish $(if $(BRANCH),--branch $(BRANCH),--latest)
 
+.PHONY: pipeline
+
+pipeline: .env ## Ingest, then audit and publish that branch: make pipeline [SOURCE=spacetrack]
+	uv run --frozen python -m validate.pipeline $(SOURCE) $(GROUPS)
+
 cleanup: .env ## Delete merged and expired ingest branches (DRY_RUN=1 to preview)
 	uv run --frozen python -m validate.cleanup $(if $(DRY_RUN),--dry-run,)
 
