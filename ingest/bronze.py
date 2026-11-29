@@ -1,4 +1,4 @@
-"""Bronze layer: raw CelesTrak responses, byte for byte, with HTTP metadata (FR-CAT2).
+"""Bronze layer: raw source responses, byte for byte, with HTTP metadata (FR-CAT2).
 
 Each download is stored at `bronze/gp/{group}/{snapshot_id}.json`. Provenance (URL, fetch time,
 validators, SHA-256, run id) is kept as lakeFS user metadata on the object itself, so the file
@@ -13,8 +13,9 @@ from datetime import UTC, datetime
 
 import lakefs
 
-from ingest.celestrak import USER_AGENT, Fetched
+from ingest.celestrak import USER_AGENT
 from ingest.lake import put_object
+from ingest.sources import Fetched
 
 BRONZE_GP_PREFIX = "bronze/gp"
 JSON = "application/json"
@@ -43,9 +44,9 @@ def sha256_hex(body: bytes) -> str:
     return hashlib.sha256(body).hexdigest()
 
 
-def bronze_metadata(fetched: Fetched, run_id: str) -> dict[str, str]:
+def bronze_metadata(fetched: Fetched, run_id: str, source: str = "celestrak") -> dict[str, str]:
     metadata = {
-        "source": "celestrak",
+        "source": source,
         "source_url": fetched.url,
         "fetched_at": fetched.fetched_at.astimezone(UTC).isoformat(),
         "http_status": "200",
@@ -87,8 +88,10 @@ def latest_bronze_sha256(ref: lakefs.Reference, group: str) -> str | None:
     return metadata.get("sha256")
 
 
-def write_bronze(branch: lakefs.Branch, fetched: Fetched, run_id: str) -> BronzeWrite:
+def write_bronze(
+    branch: lakefs.Branch, fetched: Fetched, run_id: str, source: str = "celestrak"
+) -> BronzeWrite:
     path = bronze_path(fetched.group, fetched.fetched_at)
-    metadata = bronze_metadata(fetched, run_id)
+    metadata = bronze_metadata(fetched, run_id, source)
     put_object(branch, path, fetched.body, JSON, metadata=metadata)
     return BronzeWrite(fetched.group, path, metadata["sha256"], len(fetched.body))

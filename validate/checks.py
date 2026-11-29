@@ -55,6 +55,7 @@ from great_expectations.expectations.core.expect_compound_columns_to_be_unique i
 from ingest.bronze import BRONZE_GP_PREFIX, group_of, latest_bronze_path
 from ingest.lake import LakeSettings, ensure_repository, get_object, make_client
 from ingest.omm import SCHEMA, SIX_DIGIT_THRESHOLD, load_omm_json
+from ingest.run import parse_run_id
 from ingest.silver import SILVER_GP_PREFIX, from_parquet
 
 COUNT_TOLERANCE = 0.05
@@ -295,19 +296,23 @@ def validate_ingest_branch(
     )
 
 
-def latest_ingest_branch(repo: lakefs.Repository, prefix: str = "ingest-celestrak-") -> str:
-    """Newest ingest branch by name (names end in a sortable UTC snapshot id)."""
-    names = sorted(b.id for b in repo.branches(prefix=prefix))
-    if not names:
-        raise LookupError(f"no branches starting with {prefix!r}")
-    return names[-1]
+def latest_ingest_branch(repo: lakefs.Repository) -> str:
+    """Newest ingest branch of any source, by the run time in its name."""
+    runs = [
+        (parsed[1], branch.id)
+        for branch in repo.branches(prefix="ingest-")
+        if (parsed := parse_run_id(branch.id)) is not None
+    ]
+    if not runs:
+        raise LookupError("no ingest-{source}-{timestamp} branches")
+    return max(runs)[1]
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m validate.checks", description=__doc__)
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--branch")
-    target.add_argument("--latest", action="store_true", help="newest ingest-celestrak-* branch")
+    target.add_argument("--latest", action="store_true", help="newest ingest-* branch")
     args = parser.parse_args(argv)
 
     settings = LakeSettings()

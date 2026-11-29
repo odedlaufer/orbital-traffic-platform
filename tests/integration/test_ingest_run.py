@@ -14,13 +14,15 @@ from pathlib import Path
 import httpx
 import lakefs
 import pytest
+from pydantic import SecretStr
 
 from ingest.bronze import sha256_hex
 from ingest.celestrak import CelesTrakClient, SourceRefusedError, StateStore
 from ingest.lake import get_object
 from ingest.omm import SCHEMA, deduplicate, load_omm_json, parse_omm
-from ingest.run import RunStatus, ingest_gp
+from ingest.run import RunStatus, ingest_gp, ingest_spacetrack
 from ingest.silver import QUARANTINE_SCHEMA, SILVER_GP_PREFIX, from_parquet
+from ingest.spacetrack import SpaceTrackClient, SpaceTrackSettings
 from tests.factories import omm_record
 
 pytestmark = pytest.mark.integration
@@ -198,3 +200,41 @@ def test_unparseable_records_are_quarantined(repo: lakefs.Repository, tmp_path: 
     assert "MEAN_MOTION" in row["reason"]
     assert result.silver is not None
     assert result.silver.rows_added == expected_unique_rows(FIXTURE.read_bytes())
+
+
+def test_spacetrack_catalog_run(repo: lakefs.Repository, tmp_path: Path) -> None:
+    """Full-catalog path: Space-Track style records (all values strings) end up in silver."""
+    records = [{k: str(v) for k, v in r.items()} for r in load_omm_json(FIXTURE.read_bytes())]
+    body = json.dumps(records).encode()
+
+    def space_track(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/ajaxauth/"):
+            return httpx.Response(200, text="")
+        return httpx.Response(200, content=body)
+
+    clock = Clock()
+    settings = SpaceTrackSettings(
+        identity="me@example.com", password=SecretStr("pw"), base_url="https://st.test"
+    )
+    http = httpx.Client(base_url="https://st.test", transport=httpx.MockTransport(space_track))
+    client = SpaceTrackClient(
+        settings, StateStore(tmp_path / "st.json"), http=http, now=clock, sleep=lambda s: None
+    )
+
+    result = ingest_spacetrack(client=client, repo=repo, now=clock)
+
+    assert result.status is RunStatus.COMMITTED
+    assert result.branch == "ingest-spacetrack-20261129T093000Z"
+    [written] = result.written
+    assert written.path == "bronze/gp/spacetrack-gp/20261129T093000Z.json"
+    branch = repo.branch(result.branch)
+    assert (branch.object(written.path).stat().metadata or {})["source"] == "spacetrack"
+    assert silver_rows(branch) == expected_unique_rows(body)
+    sources = {
+        row["source"]
+        for item in branch.objects(prefix=f"{SILVER_GP_PREFIX}/")
+        for row in from_parquet(get_object(branch, item.path), SCHEMA)
+        .select(["source"])
+        .to_pylist()
+    }
+    assert sources == {"spacetrack"}

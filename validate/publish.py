@@ -211,7 +211,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m validate.publish", description=__doc__)
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--branch")
-    target.add_argument("--latest", action="store_true", help="newest ingest-celestrak-* branch")
+    target.add_argument("--latest", action="store_true", help="newest ingest-* branch")
     args = parser.parse_args(argv)
 
     settings = LakeSettings()

@@ -1,6 +1,6 @@
 """Ingest branch housekeeping (FR-WAP3).
 
-Rules for branches named `ingest-celestrak-{YYYYMMDDTHHMMSSZ}`:
+Rules for branches named `ingest-{source}-{YYYYMMDDTHHMMSSZ}`:
 
 - no changes relative to main (three-dot diff is empty): the branch was merged, or never had
   data -> delete;
@@ -23,8 +23,9 @@ from enum import StrEnum
 import lakefs
 
 from ingest.lake import LakeSettings, ensure_repository, make_client
+from ingest.run import parse_run_id
 
-PREFIX = "ingest-celestrak-"
+PREFIX = "ingest-"
 RETENTION = timedelta(days=7)
 
 
@@ -42,12 +43,8 @@ class Decision:
 
 def branch_time(name: str) -> datetime | None:
     """UTC run time encoded in an ingest branch name, or None if the name does not match."""
-    if not name.startswith(PREFIX):
-        return None
-    try:
-        return datetime.strptime(name.removeprefix(PREFIX), "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
-    except ValueError:
-        return None
+    parsed = parse_run_id(name)
+    return parsed[1] if parsed else None
 
 
 def decide(name: str, *, has_changes: bool, now: datetime) -> Decision:
