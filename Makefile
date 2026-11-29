@@ -76,3 +76,13 @@ publish: .env ## Audit an ingest branch and merge it to main if it passes: make 
 
 cleanup: .env ## Delete merged and expired ingest branches (DRY_RUN=1 to preview)
 	uv run --frozen python -m validate.cleanup $(if $(DRY_RUN),--dry-run,)
+
+PIPELINE := $(COMPOSE) --profile jobs
+
+.PHONY: image job
+
+image: .env ## Build the pipeline image (otp-pipeline:dev)
+	$(PIPELINE) build pipeline
+
+job: .env ## Run one module in the pipeline image: make job ARGS="ingest.run satcat"
+	$(PIPELINE) run --rm pipeline $(ARGS)
