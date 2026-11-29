@@ -52,6 +52,24 @@ def ensure_repository(client: Client, settings: LakeSettings) -> lakefs.Reposito
     )
 
 
+def put_object(branch: lakefs.Branch, path: str, data: bytes, content_type: str) -> None:
+    """Upload bytes to a branch through the lakeFS API.
+
+    Pre-signed URLs are disabled: they would point at the object store's
+    in-cluster hostname, which is not reachable from the host.
+    """
+    branch.object(path).upload(data, mode="wb", pre_sign=False, content_type=content_type)
+
+
+def get_object(ref: lakefs.Reference, path: str) -> bytes:
+    """Read an object at any reference (branch, tag or commit) through the lakeFS API."""
+    with ref.object(path).reader(mode="rb", pre_sign=False) as reader:
+        data = reader.read()
+    if not isinstance(data, bytes):  # the SDK types read() as str | bytes
+        raise TypeError(f"expected bytes from {path!r}, got {type(data).__name__}")
+    return data
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m ingest.lake", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)

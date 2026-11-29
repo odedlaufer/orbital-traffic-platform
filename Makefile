@@ -3,10 +3,10 @@ SHELL := /bin/bash
 
 COMPOSE := docker compose --profile lake
 
-.PHONY: help setup lint format typecheck test check env up down ps logs lake-init
+.PHONY: help setup lint format typecheck test test-integration check env up down ps logs lake-init
 
 help: ## List targets
-	@grep -E '^[a-zA-Z_.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
 
 # ---------------------------------------------------------------- dev
 
@@ -25,8 +25,11 @@ format: ## Fix lint issues and format
 typecheck: ## Static type check (mypy --strict)
 	uv run --frozen mypy
 
-test: ## Unit tests
-	uv run --frozen pytest
+test: ## Unit tests (no services needed)
+	uv run --frozen pytest -m "not integration"
+
+test-integration: .env ## Integration tests against the running stack
+	uv run --frozen pytest -m integration
 
 check: lint typecheck test ## Lint, type check and test
 
