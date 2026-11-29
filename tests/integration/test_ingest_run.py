@@ -1,4 +1,4 @@
-"""End-to-end bronze ingest against the real lake, with CelesTrak replaced by a fake.
+"""End-to-end ingest (bronze + silver) against the real lake, with CelesTrak faked.
 
 The fake serves the real CelesTrak fixture, so bytes, hashing and lakeFS metadata are exercised
 exactly as in production without touching CelesTrak.
@@ -6,6 +6,7 @@ exactly as in production without touching CelesTrak.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,7 +18,10 @@ import pytest
 from ingest.bronze import sha256_hex
 from ingest.celestrak import CelesTrakClient, SourceRefusedError, StateStore
 from ingest.lake import get_object
+from ingest.omm import SCHEMA, deduplicate, load_omm_json, parse_omm
 from ingest.run import RunStatus, ingest_gp
+from ingest.silver import QUARANTINE_SCHEMA, SILVER_GP_PREFIX, from_parquet
+from tests.factories import omm_record
 
 pytestmark = pytest.mark.integration
 
@@ -54,6 +58,20 @@ def branch_ids(repo: lakefs.Repository) -> set[str]:
     return {branch.id for branch in repo.branches()}
 
 
+def expected_unique_rows(body: bytes) -> int:
+    table = parse_omm(load_omm_json(body), source="celestrak", snapshot_ts=T0).table
+    return deduplicate(table).num_rows
+
+
+def silver_rows(ref: lakefs.Reference) -> int:
+    paths = [
+        item.path
+        for item in ref.objects(prefix=f"{SILVER_GP_PREFIX}/")
+        if item.path.endswith("/data.parquet")
+    ]
+    return sum(from_parquet(get_object(ref, path), SCHEMA).num_rows for path in paths)
+
+
 def test_first_run_commits_raw_bytes_with_provenance(
     repo: lakefs.Repository, tmp_path: Path
 ) -> None:
@@ -81,6 +99,13 @@ def test_first_run_commits_raw_bytes_with_provenance(
     commit_metadata = commit.metadata or {}
     assert commit_metadata["run_id"] == result.run_id
     assert commit_metadata["groups"] == "last-30-days"
+
+    expected = expected_unique_rows(body)
+    assert result.silver is not None
+    assert result.silver.rows_added == expected
+    assert silver_rows(branch) == expected
+    assert commit_metadata["silver_rows_added"] == str(expected)
+    assert result.quarantined_rows == 0
 
     assert not repo.branch("main").object(written.path).exists(), "ingest must not touch main"
 
@@ -121,6 +146,8 @@ def test_changed_download_after_merge_is_committed(repo: lakefs.Repository, tmp_
 
     assert second.status is RunStatus.COMMITTED
     assert second.branch == "ingest-celestrak-20261129T113000Z"
+    assert second.silver is not None
+    assert second.silver.rows_added == 0, "same element sets must not be stored twice"
 
 
 def test_run_inside_the_cycle_is_skipped(repo: lakefs.Repository, tmp_path: Path) -> None:
@@ -148,3 +175,26 @@ def test_refusal_leaves_the_lake_untouched(repo: lakefs.Repository, tmp_path: Pa
         )
 
     assert branch_ids(repo) == branches_before
+
+
+def test_unparseable_records_are_quarantined(repo: lakefs.Repository, tmp_path: Path) -> None:
+    records = load_omm_json(FIXTURE.read_bytes())
+    bad = omm_record(NORAD_CAT_ID=199999, MEAN_MOTION="not-a-number")
+    body = json.dumps([*records, bad]).encode()
+    clock = Clock()
+
+    result = ingest_gp(
+        ["last-30-days"], client=client_for(tmp_path, clock, serve(body)), repo=repo, now=clock
+    )
+
+    assert result.quarantined_rows == 1
+    [path] = result.quarantine_paths
+    assert path == "silver/gp_quarantine/last-30-days/20261129T093000Z.parquet"
+    assert result.branch is not None
+    [row] = from_parquet(
+        get_object(repo.branch(result.branch), path), QUARANTINE_SCHEMA
+    ).to_pylist()
+    assert row["norad_id"] == "199999"
+    assert "MEAN_MOTION" in row["reason"]
+    assert result.silver is not None
+    assert result.silver.rows_added == expected_unique_rows(FIXTURE.read_bytes())
