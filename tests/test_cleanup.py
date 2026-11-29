@@ -11,8 +11,9 @@ from validate.cleanup import Action, branch_time, decide
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
 
 
-def test_branch_time_parses_the_run_timestamp() -> None:
-    assert branch_time("ingest-celestrak-20261129T093814Z") == datetime(
+@pytest.mark.parametrize("source", ["celestrak", "spacetrack"])
+def test_branch_time_parses_the_run_timestamp(source: str) -> None:
+    assert branch_time(f"ingest-{source}-20261129T093814Z") == datetime(
         2026, 11, 29, 9, 38, 14, tzinfo=UTC
     )
 

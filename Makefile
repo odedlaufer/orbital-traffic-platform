@@ -63,9 +63,10 @@ logs: ## Follow platform logs
 lake-init: .env ## Create the lakeFS repository if missing (stack must be up)
 	uv run --frozen python -m ingest.lake init
 
-ingest: .env ## Ingest CelesTrak groups to bronze on a new branch, e.g. make ingest GROUPS="stations"
-	@test -n "$(GROUPS)" || { echo 'usage: make ingest GROUPS="stations ..."' >&2; exit 2; }
-	uv run --frozen python -m ingest.run gp $(GROUPS)
+SOURCE ?= spacetrack
+
+ingest: .env ## Ingest onto a new branch: make ingest [SOURCE=spacetrack] | SOURCE=celestrak GROUPS="..."
+	uv run --frozen python -m ingest.run $(SOURCE) $(GROUPS)
 
 validate: .env ## Run DQ checks on an ingest branch: make validate [BRANCH=ingest-celestrak-...]
 	uv run --frozen python -m validate.checks $(if $(BRANCH),--branch $(BRANCH),--latest)

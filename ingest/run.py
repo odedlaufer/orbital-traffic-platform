@@ -1,14 +1,16 @@
-"""One CelesTrak ingest run: fetch groups, write bronze and silver on a new branch.
+"""One ingest run: fetch from a source, write bronze and silver on a new branch.
 
-A run fetches every requested group (each under its own politeness limit), drops downloads
-that are byte-identical to the latest snapshot on main, and writes the rest to a single branch
-`ingest-celestrak-{snapshot_id}`: raw bronze, upserted silver element sets and a quarantine of
-unparseable records, all in one commit. Validation and merge are separate steps.
+A run fetches its subjects (CelesTrak groups, or Space-Track's full `gp` catalog; each under the
+client's politeness limits), drops downloads that are byte-identical to the latest snapshot on
+main, and writes the rest to a single branch `ingest-{source}-{snapshot_id}`: raw bronze, upserted
+silver element sets and a quarantine of unparseable records, all in one commit. Validation and
+merge are separate steps (`validate.publish`).
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -18,11 +20,15 @@ from enum import StrEnum
 import lakefs
 import pyarrow as pa
 
+from ingest import celestrak, spacetrack
 from ingest.bronze import BronzeWrite, latest_bronze_sha256, sha256_hex, snapshot_id, write_bronze
-from ingest.celestrak import (
-    DEFAULT_STATE_PATH,
-    CelesTrakClient,
+from ingest.celestrak import CelesTrakClient
+from ingest.lake import LakeSettings, ensure_repository, make_client
+from ingest.omm import deduplicate
+from ingest.silver import SilverWrite, parse_snapshot, upsert_elements, write_quarantine
+from ingest.sources import (
     Fetched,
+    FetchOutcome,
     NotModified,
     Skipped,
     SourceBlockedError,
@@ -30,9 +36,9 @@ from ingest.celestrak import (
     StateStore,
     TransientError,
 )
-from ingest.lake import LakeSettings, ensure_repository, make_client
-from ingest.omm import deduplicate
-from ingest.silver import SilverWrite, parse_snapshot, upsert_elements, write_quarantine
+from ingest.spacetrack import SpaceTrackClient, SpaceTrackSettings
+
+RUN_ID = re.compile(r"^ingest-(?P<source>[a-z0-9]+)-(?P<ts>\d{8}T\d{6}Z)$")
 
 
 class RunStatus(StrEnum):
@@ -55,36 +61,46 @@ class RunResult:
     skipped: list[Skipped] = field(default_factory=list)
 
 
-def ingest_gp(
-    groups: Sequence[str],
+def run_id_for(source: str, at: datetime) -> str:
+    return f"ingest-{source}-{snapshot_id(at)}"
+
+
+def parse_run_id(name: str) -> tuple[str, datetime] | None:
+    """(source, UTC start time) from an ingest branch name, or None if it is not one."""
+    match = RUN_ID.match(name)
+    if match is None:
+        return None
+    started = datetime.strptime(match["ts"], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+    return match["source"], started
+
+
+def ingest_snapshots(
+    source: str,
+    fetch: Callable[[], Sequence[FetchOutcome]],
     *,
-    client: CelesTrakClient,
     repo: lakefs.Repository,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     default_branch: str = "main",
 ) -> RunResult:
-    """Fetch `groups` and commit changed downloads to a new ingest branch.
+    """Fetch with `fetch` and commit changed downloads to a new `ingest-{source}-*` branch.
 
-    Refusals from CelesTrak propagate (`SourceRefusedError`, `SourceBlockedError`) before any
-    branch is created, so a refused run leaves the lake untouched.
+    Refusals propagate (`SourceRefusedError`, `SourceBlockedError`) before any branch is
+    created, so a refused run leaves the lake untouched.
     """
-    if not groups:
-        raise ValueError("at least one group is required")
-    run_id = f"ingest-celestrak-{snapshot_id(now())}"
+    run_id = run_id_for(source, now())
 
-    # Fail on an unreachable lake before spending this cycle's CelesTrak download.
+    # Fail on an unreachable lake before spending this cycle's download.
     main = repo.branch(default_branch)
     main.head.get_commit()
 
     fetched: list[Fetched] = []
     not_modified: list[str] = []
     skipped: list[Skipped] = []
-    for group in groups:
-        outcome = client.fetch_group(group)
+    for outcome in fetch():
         if isinstance(outcome, Fetched):
             fetched.append(outcome)
         elif isinstance(outcome, NotModified):
-            not_modified.append(group)
+            not_modified.append(outcome.group)
         else:
             skipped.append(outcome)
 
@@ -100,9 +116,9 @@ def ingest_gp(
         )
 
     branch = repo.branch(run_id).create(source_reference=default_branch)
-    written = [write_bronze(branch, f, run_id) for f in changed]
+    written = [write_bronze(branch, f, run_id, source) for f in changed]
 
-    parsed = [parse_snapshot(f) for f in changed]
+    parsed = [parse_snapshot(f, source) for f in changed]
     quarantine_paths = [
         path
         for f, snapshot in zip(changed, parsed, strict=True)
@@ -113,10 +129,10 @@ def ingest_gp(
     silver = upsert_elements(branch, new_rows)
 
     commit = branch.commit(
-        message=f"ingest(celestrak): {', '.join(w.group for w in written)}",
+        message=f"ingest({source}): {', '.join(w.group for w in written)}",
         metadata={
             "run_id": run_id,
-            "source": "celestrak",
+            "source": source,
             "groups": ",".join(w.group for w in written),
             "bronze_objects": str(len(written)),
             "bronze_bytes": str(sum(w.size_bytes for w in written)),
@@ -141,19 +157,65 @@ def ingest_gp(
     )
 
 
+def ingest_gp(
+    groups: Sequence[str],
+    *,
+    client: CelesTrakClient,
+    repo: lakefs.Repository,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    default_branch: str = "main",
+) -> RunResult:
+    """Ingest CelesTrak GP groups (cross-check / fallback path)."""
+    if not groups:
+        raise ValueError("at least one group is required")
+    return ingest_snapshots(
+        "celestrak",
+        lambda: [client.fetch_group(group) for group in groups],
+        repo=repo,
+        now=now,
+        default_branch=default_branch,
+    )
+
+
+def ingest_spacetrack(
+    *,
+    client: SpaceTrackClient,
+    repo: lakefs.Repository,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    default_branch: str = "main",
+) -> RunResult:
+    """Ingest the full GP catalog from Space-Track (the catalog source, ADR-0006)."""
+    return ingest_snapshots(
+        "spacetrack",
+        lambda: [client.fetch_gp()],
+        repo=repo,
+        now=now,
+        default_branch=default_branch,
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m ingest.run", description=__doc__)
-    sub = parser.add_subparsers(dest="command", required=True)
-    gp = sub.add_parser("gp", help="ingest CelesTrak GP groups")
-    gp.add_argument("groups", nargs="+")
+    sub = parser.add_subparsers(dest="source", required=True)
+    sub.add_parser("spacetrack", help="full GP catalog from Space-Track (catalog source)")
+    groups = sub.add_parser("celestrak", help="CelesTrak GP groups (cross-check)")
+    groups.add_argument("groups", nargs="+")
     args = parser.parse_args(argv)
 
     settings = LakeSettings()
     repo = ensure_repository(make_client(settings), settings)
     try:
-        result = ingest_gp(
-            args.groups, client=CelesTrakClient(StateStore(DEFAULT_STATE_PATH)), repo=repo
-        )
+        if args.source == "spacetrack":
+            client = SpaceTrackClient(
+                SpaceTrackSettings(), StateStore(spacetrack.DEFAULT_STATE_PATH)
+            )
+            result = ingest_spacetrack(client=client, repo=repo)
+        else:
+            result = ingest_gp(
+                args.groups,
+                client=CelesTrakClient(StateStore(celestrak.DEFAULT_STATE_PATH)),
+                repo=repo,
+            )
     except (SourceBlockedError, SourceRefusedError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 2

@@ -23,9 +23,9 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from ingest.bronze import snapshot_id
-from ingest.celestrak import Fetched
 from ingest.lake import get_object, put_object
 from ingest.omm import SCHEMA, Rejected, deduplicate, load_omm_json, parse_omm
+from ingest.sources import Fetched
 
 SILVER_GP_PREFIX = "silver/gp_elements"
 QUARANTINE_PREFIX = "silver/gp_quarantine"
@@ -75,7 +75,7 @@ def from_parquet(data: bytes, schema: pa.Schema) -> pa.Table:
     return pq.read_table(io.BytesIO(data), schema=schema)
 
 
-def parse_snapshot(fetched: Fetched) -> ParsedSnapshot:
+def parse_snapshot(fetched: Fetched, source: str = "celestrak") -> ParsedSnapshot:
     """Parse one bronze download into element rows plus quarantine rows."""
     try:
         records = load_omm_json(fetched.body)
@@ -87,7 +87,7 @@ def parse_snapshot(fetched: Fetched) -> ParsedSnapshot:
             _quarantine_table(fetched, rejected, records=[]),
         )
 
-    result = parse_omm(records, source="celestrak", snapshot_ts=fetched.fetched_at)
+    result = parse_omm(records, source=source, snapshot_ts=fetched.fetched_at)
     return ParsedSnapshot(
         fetched.group,
         result.table,
