@@ -1,0 +1,355 @@
+"""Run-level data quality checks on an ingest branch (PRD §7.1: DQ-01, DQ-02, DQ-08, DQ-09).
+
+`validate_ingest_branch` compares an ingest branch with main and returns a `ValidationReport`.
+It needs only the branch name: new bronze snapshots and touched silver partitions are found
+with a lakeFS diff, so validation can run as its own task, independent of the ingest process.
+
+| Check | Severity | Rule |
+| --- | --- | --- |
+| DQ-01 | block | payload is a non-empty OMM JSON array; record count within ±5% of the group's
+                  previous snapshot on main |
+| DQ-02 | block | Great Expectations suite on touched silver partitions: required fields not
+                  null, (norad_id, epoch) unique, catalog number int64 and positive |
+| DQ-08 | warn  | objects present in the previous snapshot but missing now are listed (SATCAT
+                  will explain decays once it is ingested) |
+| DQ-09 | block | the group's count of 6-digit catalog numbers does not drop |
+
+The ±5% and "never drop" rules assume groups that cover a stable slice of the catalog (e.g.
+`active`, debris groups); rolling groups such as `last-30-days` naturally shed objects.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any
+
+import lakefs
+import pyarrow as pa
+
+os.environ.setdefault("GX_ANALYTICS_ENABLED", "false")
+
+import great_expectations as gx
+from great_expectations.data_context.types.base import ProgressBarsConfig
+from great_expectations.expectations.core.expect_column_to_exist import ExpectColumnToExist
+from great_expectations.expectations.core.expect_column_values_to_be_between import (
+    ExpectColumnValuesToBeBetween,
+)
+from great_expectations.expectations.core.expect_column_values_to_be_of_type import (
+    ExpectColumnValuesToBeOfType,
+)
+from great_expectations.expectations.core.expect_column_values_to_not_be_null import (
+    ExpectColumnValuesToNotBeNull,
+)
+from great_expectations.expectations.core.expect_compound_columns_to_be_unique import (
+    ExpectCompoundColumnsToBeUnique,
+)
+
+from ingest.bronze import BRONZE_GP_PREFIX, group_of, latest_bronze_path
+from ingest.lake import LakeSettings, ensure_repository, get_object, make_client
+from ingest.omm import SCHEMA, SIX_DIGIT_THRESHOLD, load_omm_json
+from ingest.silver import SILVER_GP_PREFIX, from_parquet
+
+COUNT_TOLERANCE = 0.05
+MAX_LISTED_IDS = 50
+REQUIRED_SILVER_COLUMNS = (
+    "norad_id",
+    "epoch",
+    "mean_motion",
+    "eccentricity",
+    "inclination",
+    "raan",
+    "arg_perigee",
+    "mean_anomaly",
+    "bstar",
+    "element_set_no",
+    "source",
+    "snapshot_ts",
+)
+MAX_CATALOG_NUMBER = 999_999_999
+
+
+class Severity(StrEnum):
+    BLOCK = "block"
+    WARN = "warn"
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    check: str
+    severity: Severity
+    passed: bool
+    subject: str
+    detail: str
+    observed: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ValidationReport:
+    run_id: str
+    base_ref: str
+    checked_at: datetime
+    results: list[CheckResult]
+
+    @property
+    def blocking_failures(self) -> list[CheckResult]:
+        return [r for r in self.results if not r.passed and r.severity is Severity.BLOCK]
+
+    @property
+    def warnings(self) -> list[CheckResult]:
+        return [r for r in self.results if not r.passed and r.severity is Severity.WARN]
+
+    @property
+    def passed(self) -> bool:
+        return not self.blocking_failures
+
+    def summary(self) -> str:
+        return (
+            f"{len(self.results)} checks, {len(self.blocking_failures)} blocking failures, "
+            f"{len(self.warnings)} warnings"
+        )
+
+    def to_json(self) -> bytes:
+        payload = asdict(self) | {"passed": self.passed, "summary": self.summary()}
+        return json.dumps(payload, default=str, indent=2).encode()
+
+
+# ---------------------------------------------------------------- pure checks
+
+
+def check_payload(group: str, current: bytes, previous: bytes | None) -> list[CheckResult]:
+    """DQ-01 for one group: readable payload and record count close to the previous snapshot."""
+    try:
+        records = load_omm_json(current)
+    except ValueError as exc:
+        return [_result("DQ-01", Severity.BLOCK, False, group, f"unreadable payload: {exc}")]
+    if not records:
+        return [_result("DQ-01", Severity.BLOCK, False, group, "payload is an empty array")]
+    if previous is None:
+        return [
+            _result(
+                "DQ-01",
+                Severity.BLOCK,
+                True,
+                group,
+                "no previous snapshot on main; count check skipped",
+                records=len(records),
+            )
+        ]
+    previous_count = len(load_omm_json(previous))
+    change = (len(records) - previous_count) / previous_count if previous_count else 1.0
+    return [
+        _result(
+            "DQ-01",
+            Severity.BLOCK,
+            abs(change) <= COUNT_TOLERANCE,
+            group,
+            f"{len(records)} records vs {previous_count} previously ({change:+.1%}, "
+            f"limit ±{COUNT_TOLERANCE:.0%})",
+            records=len(records),
+            previous_records=previous_count,
+            change=round(change, 4),
+        )
+    ]
+
+
+def check_disappearances(group: str, current_ids: set[int], previous_ids: set[int]) -> CheckResult:
+    """DQ-08: objects that were in the previous snapshot but are not in this one."""
+    missing = sorted(previous_ids - current_ids)
+    listed = ", ".join(str(i) for i in missing[:MAX_LISTED_IDS])
+    more = f" (+{len(missing) - MAX_LISTED_IDS} more)" if len(missing) > MAX_LISTED_IDS else ""
+    return _result(
+        "DQ-08",
+        Severity.WARN,
+        not missing,
+        group,
+        f"{len(missing)} objects disappeared" + (f": {listed}{more}" if missing else ""),
+        missing=len(missing),
+    )
+
+
+def check_six_digit(group: str, current: int, previous: int | None) -> CheckResult:
+    """DQ-09: the 6-digit catalog-number count must not drop."""
+    if previous is None:
+        return _result(
+            "DQ-09",
+            Severity.BLOCK,
+            True,
+            group,
+            f"{current} six-digit objects; no previous snapshot",
+            six_digit=current,
+        )
+    return _result(
+        "DQ-09",
+        Severity.BLOCK,
+        current >= previous,
+        group,
+        f"{current} six-digit objects vs {previous} previously",
+        six_digit=current,
+        previous_six_digit=previous,
+    )
+
+
+def check_silver_expectations(table: pa.Table) -> CheckResult:
+    """DQ-02: Great Expectations suite over silver rows."""
+    if table.num_rows == 0:
+        return _result("DQ-02", Severity.BLOCK, True, "silver", "no silver rows to check")
+
+    logging.getLogger("great_expectations").setLevel(logging.ERROR)
+    context = gx.get_context(mode="ephemeral")
+    context.variables.progress_bars = ProgressBarsConfig(globally=False)
+    batch_definition = (
+        context.data_sources.add_pandas("silver")
+        .add_dataframe_asset("gp_elements")
+        .add_batch_definition_whole_dataframe("touched_partitions")
+    )
+    suite = context.suites.add(gx.ExpectationSuite(name="gp_elements"))
+    for column in REQUIRED_SILVER_COLUMNS:
+        suite.add_expectation(ExpectColumnToExist(column=column))
+        suite.add_expectation(ExpectColumnValuesToNotBeNull(column=column))
+    suite.add_expectation(ExpectCompoundColumnsToBeUnique(column_list=["norad_id", "epoch"]))
+    suite.add_expectation(ExpectColumnValuesToBeOfType(column="norad_id", type_="int64"))
+    suite.add_expectation(
+        ExpectColumnValuesToBeBetween(column="norad_id", min_value=1, max_value=MAX_CATALOG_NUMBER)
+    )
+
+    batch = batch_definition.get_batch(batch_parameters={"dataframe": table.to_pandas()})
+    outcome = batch.validate(suite)
+    failed = [
+        f"{r.expectation_config.type}({r.expectation_config.kwargs.get('column', '')})"
+        for r in outcome.results
+        if not r.success and r.expectation_config is not None
+    ]
+    return _result(
+        "DQ-02",
+        Severity.BLOCK,
+        bool(outcome.success),
+        "silver",
+        f"{len(outcome.results)} expectations on {table.num_rows} rows"
+        + (f"; failed: {', '.join(failed)}" if failed else ""),
+        rows=table.num_rows,
+        expectations=len(outcome.results),
+        failed=failed,
+    )
+
+
+# ---------------------------------------------------------------- branch validation
+
+
+def validate_ingest_branch(
+    repo: lakefs.Repository,
+    branch_id: str,
+    *,
+    default_branch: str = "main",
+    now: datetime | None = None,
+) -> ValidationReport:
+    """Run DQ-01, DQ-02, DQ-08 and DQ-09 on everything `branch_id` adds relative to main."""
+    main = repo.branch(default_branch)
+    branch = repo.branch(branch_id)
+    results: list[CheckResult] = []
+
+    for path in _changed_objects(main, branch, f"{BRONZE_GP_PREFIX}/"):
+        group = group_of(path)
+        current = get_object(branch, path)
+        previous_path = latest_bronze_path(main, group)
+        previous = get_object(main, previous_path) if previous_path else None
+
+        results.extend(check_payload(group, current, previous))
+        try:
+            current_ids = _catalog_numbers(current)
+        except ValueError:
+            continue  # unreadable payload, already failed DQ-01: nothing to compare
+        previous_ids = _catalog_numbers(previous) if previous is not None else None
+        if previous_ids is not None:
+            results.append(check_disappearances(group, current_ids, previous_ids))
+        results.append(
+            check_six_digit(
+                group,
+                _six_digit(current_ids),
+                _six_digit(previous_ids) if previous_ids is not None else None,
+            )
+        )
+
+    silver_paths = [
+        p
+        for p in _changed_objects(main, branch, f"{SILVER_GP_PREFIX}/")
+        if p.endswith("/data.parquet")
+    ]
+    silver = pa.concat_tables(
+        [SCHEMA.empty_table()] + [from_parquet(get_object(branch, p), SCHEMA) for p in silver_paths]
+    )
+    results.append(check_silver_expectations(silver))
+
+    return ValidationReport(
+        run_id=branch_id,
+        base_ref=main.head.get_commit().id,
+        checked_at=now or datetime.now(UTC),
+        results=results,
+    )
+
+
+def latest_ingest_branch(repo: lakefs.Repository, prefix: str = "ingest-celestrak-") -> str:
+    """Newest ingest branch by name (names end in a sortable UTC snapshot id)."""
+    names = sorted(b.id for b in repo.branches(prefix=prefix))
+    if not names:
+        raise LookupError(f"no branches starting with {prefix!r}")
+    return names[-1]
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m validate.checks", description=__doc__)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--branch")
+    target.add_argument("--latest", action="store_true", help="newest ingest-celestrak-* branch")
+    args = parser.parse_args(argv)
+
+    settings = LakeSettings()
+    repo = ensure_repository(make_client(settings), settings)
+    branch_id = args.branch or latest_ingest_branch(repo)
+    report = validate_ingest_branch(repo, branch_id)
+
+    print(f"{branch_id}: {'PASSED' if report.passed else 'BLOCKED'} ({report.summary()})")
+    for r in report.results:
+        status = "ok  " if r.passed else ("FAIL" if r.severity is Severity.BLOCK else "warn")
+        print(f"  {status} {r.check} {r.subject}: {r.detail}")
+    return 0 if report.passed else 1
+
+
+def _changed_objects(main: lakefs.Branch, branch: lakefs.Branch, prefix: str) -> list[str]:
+    """Objects added or changed on `branch` since it left main (three-dot diff)."""
+    return sorted(
+        change.path
+        for change in main.diff(branch, prefix=prefix)
+        if change.path_type == "object" and change.type in {"added", "changed"}
+    )
+
+
+def _catalog_numbers(payload: bytes) -> set[int]:
+    ids: set[int] = set()
+    for record in load_omm_json(payload):
+        try:
+            ids.add(int(record["NORAD_CAT_ID"]))
+        except (KeyError, TypeError, ValueError):
+            continue  # unparseable ids are already quarantined by the parser
+    return ids
+
+
+def _six_digit(ids: set[int]) -> int:
+    return sum(1 for i in ids if i >= SIX_DIGIT_THRESHOLD)
+
+
+def _result(
+    check: str, severity: Severity, passed: bool, subject: str, detail: str, **observed: Any
+) -> CheckResult:
+    return CheckResult(check, severity, passed, subject, detail, observed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
