@@ -9,3 +9,4 @@ File name: `NNNN-short-title.md`. Status: `Proposed`, `Accepted`, `Superseded by
 | ADR | Title | Status |
 | --- | --- | --- |
 | [0001](0001-stack.md) | Platform stack | Accepted |
+| [0006](0006-catalog-source.md) | Space-Track `gp` as the catalog source | Accepted |

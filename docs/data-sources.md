@@ -8,7 +8,8 @@ and Phase 1+ tests must cover the error paths. Re-check before each phase that a
 
 | Source | Account | We use | Our maximum rate | On error |
 | --- | --- | --- | --- | --- |
-| CelesTrak GP | none | OMM JSON per group | 1 download per group per update cycle (~2 h) | Stop at the first non-200; alert a human |
+| Space-Track `gp` | free | full current catalog, OMM JSON (ADR-0006) | 1 query per 2 h (limit: 1/hour, random minute) | Back off on 429; never retry in a loop |
+| CelesTrak GP | none | OMM JSON per group (cross-check, fallback) | 1 download per group per update cycle (~2 h) | Stop at the first non-200; alert a human |
 | CelesTrak SATCAT | none | CSV | 1 per day | Same as GP |
 | CelesTrak SOCRATES | none | report files | 1 per report cycle (Phase 5, Q1) | Same as GP |
 | Space-Track | free | GP history (OMM), SATCAT | < 30 requests/min and < 300/hour, plus per-class limits below | Back off on 429; never retry in a loop |
@@ -61,7 +62,7 @@ violations can lead to permanent suspension.
 | Class | Allowed frequency | How we use it |
 | --- | --- | --- |
 | `gp_history` | once per lifetime of the data | FR-CAT7 backfill: download each object/time range once, store it, never request it again |
-| `gp` | once per hour, at a random minute (not :00 or :59) | Not used; CelesTrak is the current-data source |
+| `gp` | once per hour, at a random minute (not :00 or :59) | Catalog source (ADR-0006): full catalog every 2 h with `decay_date/null-val/epoch/>now-10` |
 | `satcat` | once per day, after 17:00 UTC | Optional cross-check of CelesTrak SATCAT |
 | `decay` | once per day | Optional, for reentry confirmation |
 
