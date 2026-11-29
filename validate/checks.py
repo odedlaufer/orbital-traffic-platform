@@ -255,7 +255,7 @@ def validate_ingest_branch(
     branch = repo.branch(branch_id)
     results: list[CheckResult] = []
 
-    for path in _changed_objects(main, branch, f"{BRONZE_GP_PREFIX}/"):
+    for path in changed_objects(main, branch, f"{BRONZE_GP_PREFIX}/"):
         group = group_of(path)
         current = get_object(branch, path)
         previous_path = latest_bronze_path(main, group)
@@ -279,7 +279,7 @@ def validate_ingest_branch(
 
     silver_paths = [
         p
-        for p in _changed_objects(main, branch, f"{SILVER_GP_PREFIX}/")
+        for p in changed_objects(main, branch, f"{SILVER_GP_PREFIX}/")
         if p.endswith("/data.parquet")
     ]
     silver = pa.concat_tables(
@@ -322,7 +322,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0 if report.passed else 1
 
 
-def _changed_objects(main: lakefs.Branch, branch: lakefs.Branch, prefix: str) -> list[str]:
+def changed_objects(main: lakefs.Branch, branch: lakefs.Branch, prefix: str) -> list[str]:
     """Objects added or changed on `branch` since it left main (three-dot diff)."""
     return sorted(
         change.path
