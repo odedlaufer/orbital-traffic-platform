@@ -11,9 +11,10 @@
 4. **Publish**: if no blocking check failed, the branch is merged into main with the run id and
    check summary in the merge commit's message and metadata. Otherwise, or if main changed in a
    conflicting way, the branch is kept unmerged for inspection.
-5. **Announce**: after a merge, `notify` receives a `catalog.merged` event with the merge commit
-   (the CLI sends it to NATS JetStream). A failed announcement does not undo the merge; it is
-   reported so the event can be re-emitted.
+5. **Announce**: after a merge that changed GP elements, `notify` receives a `catalog.merged`
+   event with the merge commit (the CLI sends it to NATS JetStream). SATCAT-only merges announce
+   nothing. A failed announcement does not undo the merge; it is reported so the event can be
+   re-emitted.
 """
 
 from __future__ import annotations
@@ -140,7 +141,8 @@ def audit_and_publish(
 
     physics = apply_physics(main, branch, branch_id, checked_at)
     checks = validate_ingest_branch(repo, branch_id, default_branch=default_branch, now=checked_at)
-    report = replace(checks, results=[physics_result(physics), *checks.results])
+    physics_results = [physics_result(physics)] if physics.partitions else []
+    report = replace(checks, results=[*physics_results, *checks.results])
 
     path = report_path(branch_id)
     verdict = "passed" if report.passed else "blocked"
@@ -180,17 +182,22 @@ def audit_and_publish(
             merged=False,
             blocked_reason=f"merge conflict with {default_branch}; re-run the ingest ({exc})",
         )
-    event = CatalogMerged(
-        run_id=branch_id,
-        repository=repo.id,
-        branch=branch_id,
-        merge_commit=merge_commit,
-        merged_at=checked_at.isoformat(),
-        checks=report.summary(),
-        report=path,
+    # Only element changes affect screening; a SATCAT-only merge announces nothing.
+    event = (
+        CatalogMerged(
+            run_id=branch_id,
+            repository=repo.id,
+            branch=branch_id,
+            merge_commit=merge_commit,
+            merged_at=checked_at.isoformat(),
+            checks=report.summary(),
+            report=path,
+        )
+        if physics.partitions
+        else None
     )
     event_error: str | None = None
-    if notify is not None:
+    if notify is not None and event is not None:
         try:
             notify(event)
         except Exception as exc:  # any transport failure is reported, not raised
@@ -233,7 +240,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"  EVENT NOT SENT: {result.event_error}")
         print(f"  re-emit with: python -m validate.events emit --run-id {branch_id}")
         return 4
-    print(f"  announced catalog.merged for {branch_id}")
+    if result.event is not None:
+        print(f"  announced catalog.merged for {branch_id}")
+    else:
+        print("  no catalog.merged: no element changes")
     return 0
 
 
