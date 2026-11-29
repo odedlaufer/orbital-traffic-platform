@@ -166,6 +166,85 @@ services:
     volumes:
       - ./data:/app/data
 
+  # ------------------------------------------------------------------ orchestrate
+  # Kestra (FR-OR1): flows in ./flows are synced on change; every task runs in the pipeline
+  # image (otp-pipeline:dev) through the Docker socket.
+  # Flow files are named {tenant}_{namespace}_{id}.yml: Kestra reads the tenant from the name.
+  kestra-postgres:
+    image: postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    profiles: [orchestrate]
+    environment:
+      POSTGRES_USER: kestra
+      POSTGRES_DB: kestra
+      POSTGRES_PASSWORD: ${KESTRA_DB_PASSWORD:?run `make env` first}
+    volumes:
+      - kestra_postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "kestra", "-d", "kestra"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  kestra:
+    image: kestra/kestra:v2.0.13@sha256:9b7c119da466df1547f58645466b7f4ac20ca97f412acc74adf9a5580be15f67
+    profiles: [orchestrate]
+    command: server standalone --worker-thread=4
+    # root only to reach the Docker socket that starts task containers (local development).
+    user: root
+    depends_on:
+      kestra-postgres:
+        condition: service_healthy
+    environment:
+      # Exposed to flows as {{ envs.otp_home }}: host path of this repo, for task bind mounts.
+      ENV_OTP_HOME: ${OTP_HOME:?run through make, which sets OTP_HOME}
+      KESTRA_CONFIGURATION: |
+        datasources:
+          postgres:
+            url: jdbc:postgresql://kestra-postgres:5432/kestra
+            driver-class-name: org.postgresql.Driver
+            username: kestra
+            password: ${KESTRA_DB_PASSWORD}
+        micronaut:
+          io:
+            watch:
+              enabled: true
+              paths:
+                - /app/flows
+        kestra:
+          url: http://localhost:8080/
+          tutorial-flows:
+            enabled: false
+          server:
+            basic-auth:
+              username: ${KESTRA_ADMIN_USER:?run `make env` first}
+              password: ${KESTRA_ADMIN_PASSWORD:?run `make env` first}
+          repository:
+            type: postgres
+          queue:
+            type: postgres
+          storage:
+            type: local
+            local:
+              base-path: /app/storage
+          tasks:
+            tmp-dir:
+              path: /tmp/kestra-wd/tmp
+          plugins:
+            configurations:
+              - type: io.kestra.plugin.scripts.runner.docker.Docker
+                values:
+                  volume-enabled: true
+    volumes:
+      - kestra_storage:/app/storage
+      - ./flows:/app/flows
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /tmp/kestra-wd:/tmp/kestra-wd
+    ports:
+      # UI and API only; the unauthenticated management port 8081 is never published.
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
 configs:
   seaweedfs_s3:
     content: |
@@ -185,3 +264,5 @@ volumes:
   seaweedfs_data:
   postgres_data:
   nats_data:
+  kestra_postgres_data:
+  kestra_storage:
