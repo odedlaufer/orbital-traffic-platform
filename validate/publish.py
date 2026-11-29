@@ -224,8 +224,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     settings = LakeSettings()
     repo = ensure_repository(make_client(settings), settings)
     branch_id = args.branch or latest_ingest_branch(repo)
-    result = audit_and_publish(repo, branch_id, notify=emit)
+    return print_publish(audit_and_publish(repo, branch_id, notify=emit))
 
+
+def print_publish(result: PublishResult) -> int:
+    """Print a publish result; return 0 merged, 1 blocked, 4 merged but event not sent."""
+    branch_id = result.branch
     verdict = "MERGED" if result.merged else "BLOCKED"
     print(f"{branch_id}: {verdict} ({result.report.summary()})")
     for r in result.report.results:

@@ -271,42 +271,52 @@ def ingest_spacetrack(
     )
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m ingest.run", description=__doc__)
+EXIT_REFUSED = 2
+EXIT_TRANSIENT = 3
+
+
+def source_parser(prog: str, description: str | None) -> argparse.ArgumentParser:
+    """Command line shared by `ingest.run` and `validate.pipeline`: which source to ingest."""
+    parser = argparse.ArgumentParser(prog=prog, description=description)
     sub = parser.add_subparsers(dest="source", required=True)
     sub.add_parser("spacetrack", help="full GP catalog from Space-Track (catalog source)")
     sub.add_parser("satcat", help="CelesTrak SATCAT (daily)")
     groups = sub.add_parser("celestrak", help="CelesTrak GP groups (cross-check)")
     groups.add_argument("groups", nargs="+")
-    args = parser.parse_args(argv)
+    return parser
 
-    settings = LakeSettings()
-    repo = ensure_repository(make_client(settings), settings)
+
+def ingest_source(args: argparse.Namespace, repo: lakefs.Repository) -> RunResult:
+    """Run the ingest selected by `source_parser` arguments with the production clients."""
+    if args.source == "spacetrack":
+        client = SpaceTrackClient(SpaceTrackSettings(), StateStore(spacetrack.DEFAULT_STATE_PATH))
+        return ingest_spacetrack(client=client, repo=repo)
+    celestrak_client = CelesTrakClient(StateStore(celestrak.DEFAULT_STATE_PATH))
+    if args.source == "satcat":
+        return ingest_satcat(client=celestrak_client, repo=repo)
+    return ingest_gp(args.groups, client=celestrak_client, repo=repo)
+
+
+def run_ingest(ingest: Callable[[], RunResult]) -> RunResult | int:
+    """Run `ingest` and print its result; a refusal or transient error becomes an exit code."""
     try:
-        if args.source == "spacetrack":
-            client = SpaceTrackClient(
-                SpaceTrackSettings(), StateStore(spacetrack.DEFAULT_STATE_PATH)
-            )
-            result = ingest_spacetrack(client=client, repo=repo)
-        elif args.source == "satcat":
-            result = ingest_satcat(
-                client=CelesTrakClient(StateStore(celestrak.DEFAULT_STATE_PATH)), repo=repo
-            )
-        else:
-            result = ingest_gp(
-                args.groups,
-                client=CelesTrakClient(StateStore(celestrak.DEFAULT_STATE_PATH)),
-                repo=repo,
-            )
+        result = ingest()
     except (SourceBlockedError, SourceRefusedError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
-        return 2
+        return EXIT_REFUSED
     except TransientError as exc:
         print(f"TRANSIENT: {exc}", file=sys.stderr)
-        return 3
-
+        return EXIT_TRANSIENT
     print_result(result)
-    return 0
+    return result
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = source_parser("python -m ingest.run", __doc__).parse_args(argv)
+    settings = LakeSettings()
+    repo = ensure_repository(make_client(settings), settings)
+    outcome = run_ingest(lambda: ingest_source(args, repo))
+    return outcome if isinstance(outcome, int) else 0
 
 
 def print_result(result: RunResult) -> None:
