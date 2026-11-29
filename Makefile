@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 COMPOSE := docker compose --profile lake
 
-.PHONY: help setup lint format typecheck test test-integration check env up down ps logs lake-init
+.PHONY: help setup lint format typecheck test test-integration check env up down ps logs lake-init ingest
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -62,3 +62,7 @@ logs: ## Follow platform logs
 
 lake-init: .env ## Create the lakeFS repository if missing (stack must be up)
 	uv run --frozen python -m ingest.lake init
+
+ingest: .env ## Ingest CelesTrak groups to bronze on a new branch, e.g. make ingest GROUPS="stations"
+	@test -n "$(GROUPS)" || { echo 'usage: make ingest GROUPS="stations ..."' >&2; exit 2; }
+	uv run --frozen python -m ingest.run gp $(GROUPS)

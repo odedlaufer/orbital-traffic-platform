@@ -1,0 +1,80 @@
+"""Bronze layer: raw CelesTrak responses, byte for byte, with HTTP metadata (FR-CAT2).
+
+Each download is stored at `bronze/gp/{group}/{snapshot_id}.json`. Provenance (URL, fetch time,
+validators, SHA-256, run id) is kept as lakeFS user metadata on the object itself, so the file
+stays exactly what CelesTrak returned.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+import lakefs
+
+from ingest.celestrak import USER_AGENT, Fetched
+from ingest.lake import put_object
+
+BRONZE_GP_PREFIX = "bronze/gp"
+JSON = "application/json"
+
+
+@dataclass(frozen=True)
+class BronzeWrite:
+    group: str
+    path: str
+    sha256: str
+    size_bytes: int
+
+
+def snapshot_id(ts: datetime) -> str:
+    """Sortable, path-safe UTC timestamp, e.g. 20261129T092758Z."""
+    if ts.tzinfo is None:
+        raise ValueError("timestamp must be timezone-aware")
+    return ts.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+
+
+def bronze_path(group: str, fetched_at: datetime) -> str:
+    return f"{BRONZE_GP_PREFIX}/{group}/{snapshot_id(fetched_at)}.json"
+
+
+def sha256_hex(body: bytes) -> str:
+    return hashlib.sha256(body).hexdigest()
+
+
+def bronze_metadata(fetched: Fetched, run_id: str) -> dict[str, str]:
+    metadata = {
+        "source": "celestrak",
+        "source_url": fetched.url,
+        "fetched_at": fetched.fetched_at.astimezone(UTC).isoformat(),
+        "http_status": "200",
+        "sha256": sha256_hex(fetched.body),
+        "user_agent": USER_AGENT,
+        "run_id": run_id,
+    }
+    if fetched.etag:
+        metadata["etag"] = fetched.etag
+    if fetched.last_modified:
+        metadata["last_modified"] = fetched.last_modified
+    return metadata
+
+
+def latest_bronze_sha256(ref: lakefs.Reference, group: str) -> str | None:
+    """SHA-256 of the newest bronze snapshot of `group` at `ref`, or None if there is none."""
+    latest: str | None = None
+    for item in ref.objects(prefix=f"{BRONZE_GP_PREFIX}/{group}/"):
+        path = item.path
+        if path.endswith(".json") and (latest is None or path > latest):
+            latest = path
+    if latest is None:
+        return None
+    metadata = ref.object(latest).stat().metadata or {}
+    return metadata.get("sha256")
+
+
+def write_bronze(branch: lakefs.Branch, fetched: Fetched, run_id: str) -> BronzeWrite:
+    path = bronze_path(fetched.group, fetched.fetched_at)
+    metadata = bronze_metadata(fetched, run_id)
+    put_object(branch, path, fetched.body, JSON, metadata=metadata)
+    return BronzeWrite(fetched.group, path, metadata["sha256"], len(fetched.body))
