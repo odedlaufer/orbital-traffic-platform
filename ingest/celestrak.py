@@ -15,16 +15,43 @@ Per-group state survives restarts in a JSON file (default `data/state/celestrak.
 from __future__ import annotations
 
 import argparse
-import os
 import sys
-import tempfile
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
-from pydantic import BaseModel, ConfigDict
+
+from ingest.sources import (
+    Fetched,
+    FetchOutcome,
+    GroupState,
+    NotModified,
+    Skipped,
+    SourceBlockedError,
+    SourceRefusedError,
+    SourceState,
+    StateStore,
+    TransientError,
+)
+
+__all__ = [
+    "BASE_URL",
+    "DEFAULT_STATE_PATH",
+    "USER_AGENT",
+    "CelesTrakClient",
+    "FetchOutcome",
+    "Fetched",
+    "GroupState",
+    "NotModified",
+    "Skipped",
+    "SourceBlockedError",
+    "SourceRefusedError",
+    "SourceState",
+    "StateStore",
+    "TransientError",
+    "unblock",
+]
 
 BASE_URL = "https://celestrak.org/NORAD/elements/gp.php"
 USER_AGENT = (
@@ -35,90 +62,6 @@ SCHEDULE_TOLERANCE = timedelta(minutes=2)
 DEFAULT_STATE_PATH = Path("data/state/celestrak.json")
 HTTP_OK = 200
 HTTP_NOT_MODIFIED = 304
-
-
-class GroupState(BaseModel):
-    """What we remember about one group between runs."""
-
-    model_config = ConfigDict(frozen=True)
-
-    last_attempt_at: datetime | None = None
-    last_success_at: datetime | None = None
-    last_status: int | None = None
-    etag: str | None = None
-    last_modified: str | None = None
-    blocked_reason: str | None = None
-
-
-class SourceState(BaseModel):
-    groups: dict[str, GroupState] = {}
-
-
-class StateStore:
-    """JSON-file state, written atomically so a crash never leaves a half-written file."""
-
-    def __init__(self, path: Path = DEFAULT_STATE_PATH) -> None:
-        self.path = path
-
-    def load(self) -> SourceState:
-        if not self.path.exists():
-            return SourceState()
-        return SourceState.model_validate_json(self.path.read_text())
-
-    def get(self, group: str) -> GroupState:
-        return self.load().groups.get(group, GroupState())
-
-    def put(self, group: str, state: GroupState) -> None:
-        current = self.load()
-        updated = SourceState(groups={**current.groups, group: state})
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".celestrak-", suffix=".json")
-        with os.fdopen(fd, "w") as handle:
-            handle.write(updated.model_dump_json(indent=2))
-        Path(tmp).replace(self.path)
-
-
-class SourceBlockedError(RuntimeError):
-    """The group is blocked after a refusal; a human must review and unblock it."""
-
-
-class SourceRefusedError(RuntimeError):
-    """CelesTrak answered with a non-200/304 status; the group is now blocked."""
-
-    def __init__(self, group: str, status: int, url: str) -> None:
-        super().__init__(f"CelesTrak refused group {group!r}: HTTP {status} for {url}")
-        self.group = group
-        self.status = status
-
-
-class TransientError(RuntimeError):
-    """No HTTP response (timeout, DNS, connection); safe to retry with backoff."""
-
-
-@dataclass(frozen=True)
-class Fetched:
-    group: str
-    url: str
-    body: bytes
-    fetched_at: datetime
-    etag: str | None
-    last_modified: str | None
-
-
-@dataclass(frozen=True)
-class NotModified:
-    group: str
-    fetched_at: datetime
-
-
-@dataclass(frozen=True)
-class Skipped:
-    group: str
-    reason: str
-    next_allowed_at: datetime
-
-
-FetchOutcome = Fetched | NotModified | Skipped
 
 
 def group_url(group: str) -> str:
@@ -177,7 +120,7 @@ class CelesTrakClient:
                 group,
                 attempted.model_copy(update={"blocked_reason": f"HTTP {status} at {now:%FT%TZ}"}),
             )
-            raise SourceRefusedError(group, status, url)
+            raise SourceRefusedError("CelesTrak", group, status, url)
 
         etag = response.headers.get("ETag")
         last_modified = response.headers.get("Last-Modified")

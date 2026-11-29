@@ -1,0 +1,242 @@
+"""Polite Space-Track client for the full GP catalog (ADR-0006, docs/data-sources.md).
+
+Rules enforced here, not left to the caller:
+
+- Global request budget: fewer than 30 requests per minute and 300 per hour across login, query
+  and logout. A full minute window is waited out; an exhausted hourly budget stops the run.
+- `gp` at most once per hour, and never sent at minute :00 or :59 (the client waits until :01).
+- Any refusal (401/403/429, other 4xx, a failed login, or an error object in a 200 response)
+  blocks the source until a human runs `unblock`; nothing retries it.
+- Server errors (5xx) and network failures raise `TransientError`; a 5xx still counts as this
+  hour's `gp` attempt, so a retry waits for the next window.
+
+Credentials come from `.env` (`SPACETRACK_IDENTITY`, `SPACETRACK_PASSWORD`, ENG-3). Raw records
+stay in the local lake (ADR-005).
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import sys
+import time
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import httpx
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from ingest.celestrak import USER_AGENT
+from ingest.sources import (
+    Fetched,
+    FetchOutcome,
+    GroupState,
+    Skipped,
+    SourceBlockedError,
+    SourceRefusedError,
+    StateStore,
+    TransientError,
+)
+
+SOURCE = "Space-Track"
+GP_SUBJECT = "spacetrack-gp"
+GP_QUERY = (
+    "/basicspacedata/query/class/gp"
+    "/decay_date/null-val/epoch/%3Enow-10/orderby/norad_cat_id/format/json"
+)
+GP_INTERVAL = timedelta(hours=1)
+PER_MINUTE = 29
+PER_HOUR = 299
+LAST_MINUTE = 59
+FORBIDDEN_MINUTES = (0, LAST_MINUTE)
+DEFAULT_STATE_PATH = Path("data/state/spacetrack.json")
+HTTP_OK = 200
+HTTP_SERVER_ERROR = 500
+
+
+class SpaceTrackSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="SPACETRACK_", env_file=".env", extra="ignore", frozen=True
+    )
+
+    identity: str
+    password: SecretStr
+    base_url: str = "https://www.space-track.org"
+
+
+class SpaceTrackClient:
+    def __init__(
+        self,
+        settings: SpaceTrackSettings,
+        store: StateStore,
+        *,
+        http: httpx.Client | None = None,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.settings = settings
+        self.store = store
+        self.http = http or httpx.Client(
+            base_url=settings.base_url,
+            timeout=httpx.Timeout(300.0, connect=30.0),
+            follow_redirects=False,
+            headers={"User-Agent": USER_AGENT},
+        )
+        self.now = now
+        self.sleep = sleep
+
+    def fetch_gp(self) -> FetchOutcome:
+        """Download the latest element set of every object in orbit (one `gp` query)."""
+        state = self.store.get(GP_SUBJECT)
+        if state.blocked_reason:
+            raise SourceBlockedError(
+                f"Space-Track is blocked ({state.blocked_reason}); review, then run "
+                f"`python -m ingest.spacetrack unblock`"
+            )
+        if state.last_attempt_at and self.now() - state.last_attempt_at < GP_INTERVAL:
+            return Skipped(
+                GP_SUBJECT, "gp already queried this hour", state.last_attempt_at + GP_INTERVAL
+            )
+        if len(self.store.requests_since(self.now() - timedelta(hours=1))) + 3 > PER_HOUR:
+            raise TransientError("hourly Space-Track request budget exhausted; try next cycle")
+
+        self._avoid_forbidden_minutes()
+        self._login()
+        try:
+            return self._query_gp(state)
+        finally:
+            self._logout()
+
+    # ------------------------------------------------------------------ requests
+
+    def _login(self) -> None:
+        response = self._send(
+            "POST",
+            "/ajaxauth/login",
+            data={
+                "identity": self.settings.identity,
+                "password": self.settings.password.get_secret_value(),
+            },
+        )
+        failed = response.status_code != HTTP_OK or "failed" in response.text.lower()
+        if failed:
+            self._block(f"login failed (HTTP {response.status_code})")
+            raise SourceRefusedError(SOURCE, GP_SUBJECT, response.status_code, "/ajaxauth/login")
+
+    def _logout(self) -> None:
+        with contextlib.suppress(TransientError):  # the session expires anyway
+            self._send("GET", "/ajaxauth/logout")
+
+    def _query_gp(self, state: GroupState) -> FetchOutcome:
+        attempted_at = self.now()
+        response = self._send("GET", GP_QUERY)
+        status = response.status_code
+        attempted = state.model_copy(
+            update={"last_attempt_at": attempted_at, "last_status": status}
+        )
+
+        if status >= HTTP_SERVER_ERROR:
+            self.store.put(GP_SUBJECT, attempted)
+            raise TransientError(f"Space-Track server error HTTP {status}")
+        error = _error_message(response)
+        if status != HTTP_OK or error is not None:
+            reason = f"HTTP {status} at {attempted_at:%FT%TZ}" + (f": {error}" if error else "")
+            self.store.put(GP_SUBJECT, attempted.model_copy(update={"blocked_reason": reason}))
+            raise SourceRefusedError(SOURCE, GP_SUBJECT, status, GP_QUERY, error or "")
+
+        self.store.put(GP_SUBJECT, attempted.model_copy(update={"last_success_at": attempted_at}))
+        url = f"{self.settings.base_url}{GP_QUERY}"
+        return Fetched(GP_SUBJECT, url, response.content, attempted_at, None, None)
+
+    def _send(self, method: str, path: str, **kwargs: object) -> httpx.Response:
+        self._wait_for_minute_budget()
+        self.store.record_request(self.now())
+        try:
+            return self.http.request(method, path, **kwargs)  # type: ignore[arg-type]
+        except httpx.TransportError as exc:
+            raise TransientError(f"no response from Space-Track for {path}: {exc}") from exc
+
+    # ------------------------------------------------------------------ pacing
+
+    def _wait_for_minute_budget(self) -> None:
+        now = self.now()
+        recent = sorted(self.store.requests_since(now - timedelta(minutes=1)))
+        if len(recent) >= PER_MINUTE:
+            wait = (recent[len(recent) - PER_MINUTE] + timedelta(minutes=1) - now).total_seconds()
+            self.sleep(max(wait, 0.0) + 1.0)
+
+    def _avoid_forbidden_minutes(self) -> None:
+        now = self.now()
+        if now.minute in FORBIDDEN_MINUTES:
+            target = (now + timedelta(minutes=2 if now.minute == LAST_MINUTE else 1)).replace(
+                second=5, microsecond=0
+            )
+            self.sleep((target - now).total_seconds())
+
+    def _block(self, reason: str) -> None:
+        state = self.store.get(GP_SUBJECT)
+        self.store.put(GP_SUBJECT, state.model_copy(update={"blocked_reason": reason}))
+
+
+def _error_message(response: httpx.Response) -> str | None:
+    """Space-Track sometimes reports violations as a JSON object inside an HTTP 200."""
+    if not response.content.lstrip().startswith(b"{"):
+        return None
+    try:
+        payload = json.loads(response.content)
+    except ValueError:
+        return "unreadable response"
+    if isinstance(payload, dict):
+        return str(payload.get("error") or payload)
+    return None
+
+
+def unblock(store: StateStore) -> GroupState:
+    """Clear a block after a human has reviewed it. Keeps the attempt time."""
+    state = store.get(GP_SUBJECT).model_copy(update={"blocked_reason": None})
+    store.put(GP_SUBJECT, state)
+    return state
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m ingest.spacetrack", description=__doc__)
+    parser.add_argument("--state", type=Path, default=DEFAULT_STATE_PATH)
+    sub = parser.add_subparsers(dest="command", required=True)
+    fetch = sub.add_parser("fetch", help="download the full GP catalog (respects all limits)")
+    fetch.add_argument("--out", type=Path, required=True)
+    sub.add_parser("status", help="show state")
+    sub.add_parser("unblock", help="clear a block after human review")
+    args = parser.parse_args(argv)
+
+    store = StateStore(args.state)
+    if args.command == "status":
+        print(store.load().model_dump_json(indent=2))
+        return 0
+    if args.command == "unblock":
+        unblock(store)
+        print("Space-Track unblocked")
+        return 0
+
+    try:
+        outcome = SpaceTrackClient(SpaceTrackSettings(), store).fetch_gp()
+    except (SourceBlockedError, SourceRefusedError) as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return 2
+    except TransientError as exc:
+        print(f"TRANSIENT: {exc}", file=sys.stderr)
+        return 3
+
+    if isinstance(outcome, Fetched):
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_bytes(outcome.body)
+        print(f"fetched {outcome.group}: {len(outcome.body)} bytes -> {args.out}")
+    elif isinstance(outcome, Skipped):
+        print(f"skipped: {outcome.reason}; next at {outcome.next_allowed_at:%FT%TZ}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

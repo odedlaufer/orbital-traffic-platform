@@ -20,6 +20,7 @@ import pyarrow as pa
 
 from ingest.bronze import BronzeWrite, latest_bronze_sha256, sha256_hex, snapshot_id, write_bronze
 from ingest.celestrak import (
+    DEFAULT_STATE_PATH,
     CelesTrakClient,
     Fetched,
     NotModified,
@@ -150,7 +151,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     settings = LakeSettings()
     repo = ensure_repository(make_client(settings), settings)
     try:
-        result = ingest_gp(args.groups, client=CelesTrakClient(StateStore()), repo=repo)
+        result = ingest_gp(
+            args.groups, client=CelesTrakClient(StateStore(DEFAULT_STATE_PATH)), repo=repo
+        )
     except (SourceBlockedError, SourceRefusedError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 2
