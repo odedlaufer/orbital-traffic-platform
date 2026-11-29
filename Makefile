@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 COMPOSE := docker compose --profile lake --profile stream
 
-.PHONY: help setup lint format typecheck test test-integration check env up down ps logs lake-init ingest validate publish
+.PHONY: help setup lint format typecheck test test-integration check env up down ps logs lake-init ingest validate publish cleanup
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -72,3 +72,6 @@ validate: .env ## Run DQ checks on an ingest branch: make validate [BRANCH=inges
 
 publish: .env ## Audit an ingest branch and merge it to main if it passes: make publish [BRANCH=...]
 	uv run --frozen python -m validate.publish $(if $(BRANCH),--branch $(BRANCH),--latest)
+
+cleanup: .env ## Delete merged and expired ingest branches (DRY_RUN=1 to preview)
+	uv run --frozen python -m validate.cleanup $(if $(DRY_RUN),--dry-run,)
