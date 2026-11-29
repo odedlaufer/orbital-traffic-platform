@@ -2,8 +2,8 @@
 
 Rules enforced here, not left to the caller:
 
-- At most one download per group per update cycle (~2 h); calls inside the window make no
-  request at all.
+- At most one download per group per update cycle (~2 h), and of the SATCAT per day; calls
+  inside the window make no request at all.
 - Conditional requests (If-None-Match / If-Modified-Since) when CelesTrak sent validators.
 - Any non-200/304 response blocks the group until a human runs `unblock`; nothing retries it.
 - Network failures (no HTTP response) raise `TransientError`; the orchestrator may back off and
@@ -38,6 +38,8 @@ from ingest.sources import (
 __all__ = [
     "BASE_URL",
     "DEFAULT_STATE_PATH",
+    "SATCAT_SUBJECT",
+    "SATCAT_URL",
     "USER_AGENT",
     "CelesTrakClient",
     "FetchOutcome",
@@ -54,6 +56,9 @@ __all__ = [
 ]
 
 BASE_URL = "https://celestrak.org/NORAD/elements/gp.php"
+SATCAT_URL = "https://celestrak.org/pub/satcat.csv"
+SATCAT_SUBJECT = "satcat"
+SATCAT_INTERVAL = timedelta(days=1)
 USER_AGENT = (
     "orbital-traffic-platform/0.1 (+https://github.com/odedlaufer/orbital-traffic-platform)"
 )
@@ -81,9 +86,19 @@ class CelesTrakClient:
         self.store = store
         self.http = http or httpx.Client(timeout=60.0, follow_redirects=False)
         self.now = now
+        self.tolerance = tolerance
         self.min_interval = update_cycle - tolerance
 
     def fetch_group(self, group: str) -> FetchOutcome:
+        """One GP group as OMM JSON, at most once per update cycle (~2 h)."""
+        return self.fetch(group, group_url(group), self.min_interval)
+
+    def fetch_satcat(self) -> FetchOutcome:
+        """The full SATCAT as CSV (6-digit safe), at most once per day (FR-CAT5)."""
+        return self.fetch(SATCAT_SUBJECT, SATCAT_URL, SATCAT_INTERVAL - self.tolerance)
+
+    def fetch(self, group: str, url: str, min_interval: timedelta) -> FetchOutcome:
+        """Polite GET of one CelesTrak resource; see the module docstring for the rules."""
         state = self.store.get(group)
         if state.blocked_reason:
             raise SourceBlockedError(
@@ -92,11 +107,10 @@ class CelesTrakClient:
             )
 
         now = self.now()
-        if state.last_attempt_at and now - state.last_attempt_at < self.min_interval:
-            next_allowed = state.last_attempt_at + self.min_interval
+        if state.last_attempt_at and now - state.last_attempt_at < min_interval:
+            next_allowed = state.last_attempt_at + min_interval
             return Skipped(group, "already requested in this update cycle", next_allowed)
 
-        url = group_url(group)
         headers = {"User-Agent": USER_AGENT}
         if state.etag:
             headers["If-None-Match"] = state.etag
@@ -144,7 +158,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m ingest.celestrak", description=__doc__)
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE_PATH)
     sub = parser.add_subparsers(dest="command", required=True)
-    fetch = sub.add_parser("fetch", help="download one group (respects all limits)")
+    fetch = sub.add_parser("fetch", help="download one group, or `satcat` (respects all limits)")
     fetch.add_argument("group")
     fetch.add_argument("--out", type=Path, required=True)
     sub.add_parser("status", help="show per-group state")
@@ -162,7 +176,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     try:
-        outcome = CelesTrakClient(store).fetch_group(args.group)
+        client = CelesTrakClient(store)
+        outcome = (
+            client.fetch_satcat()
+            if args.group == SATCAT_SUBJECT
+            else client.fetch_group(args.group)
+        )
     except (SourceBlockedError, SourceRefusedError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 2

@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from ingest.celestrak import (
+    SATCAT_URL,
     USER_AGENT,
     CelesTrakClient,
     Fetched,
@@ -204,3 +205,27 @@ def test_state_survives_a_new_client(tmp_path: Path) -> None:
 
     assert isinstance(restarted.fetch_group("stations"), Skipped)
     assert fake.requests == []
+
+
+def test_satcat_is_fetched_at_most_once_per_day(tmp_path: Path) -> None:
+    clock = Clock()
+    client, fake, store = make_client(tmp_path, ok, clock)
+
+    assert isinstance(client.fetch_satcat(), Fetched)
+    assert str(fake.requests[0].url) == SATCAT_URL
+
+    clock.advance(timedelta(hours=12))
+    assert isinstance(client.fetch_satcat(), Skipped)
+    clock.advance(timedelta(hours=12))
+    assert isinstance(client.fetch_satcat(), Fetched)
+    assert len(fake.requests) == 2
+    assert store.get("satcat").last_success_at == T0 + timedelta(hours=24)
+
+
+def test_satcat_and_groups_are_limited_independently(tmp_path: Path) -> None:
+    client, fake, _ = make_client(tmp_path, ok, Clock())
+
+    client.fetch_satcat()
+    client.fetch_group("stations")
+
+    assert len(fake.requests) == 2
