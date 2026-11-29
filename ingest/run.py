@@ -21,10 +21,19 @@ import lakefs
 import pyarrow as pa
 
 from ingest import celestrak, spacetrack
-from ingest.bronze import BronzeWrite, latest_bronze_sha256, sha256_hex, snapshot_id, write_bronze
+from ingest.bronze import (
+    BRONZE_SATCAT_PREFIX,
+    BronzeWrite,
+    latest_bronze_sha256,
+    latest_object,
+    sha256_hex,
+    snapshot_id,
+    write_bronze,
+)
 from ingest.celestrak import CelesTrakClient
 from ingest.lake import LakeSettings, ensure_repository, make_client
 from ingest.omm import deduplicate
+from ingest.satcat import write_satcat
 from ingest.silver import SilverWrite, parse_snapshot, upsert_elements, write_quarantine
 from ingest.sources import (
     Fetched,
@@ -157,6 +166,61 @@ def ingest_snapshots(
     )
 
 
+def ingest_satcat(
+    *,
+    client: CelesTrakClient,
+    repo: lakefs.Repository,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    default_branch: str = "main",
+) -> RunResult:
+    """Ingest CelesTrak's SATCAT (FR-CAT5) onto an `ingest-satcat-*` branch."""
+    run_id = run_id_for("satcat", now())
+    main = repo.branch(default_branch)
+    main.head.get_commit()
+
+    outcome = client.fetch_satcat()
+    if isinstance(outcome, Skipped):
+        return RunResult(run_id, RunStatus.NOTHING_NEW, skipped=[outcome])
+    if isinstance(outcome, NotModified):
+        return RunResult(run_id, RunStatus.NOTHING_NEW, not_modified=[outcome.group])
+    latest = latest_object(main, f"{BRONZE_SATCAT_PREFIX}/", ".csv")
+    if latest is not None and (main.object(latest).stat().metadata or {}).get(
+        "sha256"
+    ) == sha256_hex(outcome.body):
+        return RunResult(run_id, RunStatus.NOTHING_NEW, unchanged=[outcome.group])
+
+    branch = repo.branch(run_id).create(source_reference=default_branch)
+    written = write_bronze(branch, outcome, run_id, "celestrak")
+    satcat = write_satcat(branch, outcome)
+    commit = branch.commit(
+        message=f"ingest(satcat): {satcat.rows} objects",
+        metadata={
+            "run_id": run_id,
+            "source": "satcat",
+            "groups": "satcat",
+            "bronze_objects": "1",
+            "bronze_bytes": str(written.size_bytes),
+            "satcat_rows": str(satcat.rows),
+            "satcat_previous_rows": str(satcat.previous_rows),
+            "quarantined_rows": str(satcat.rejected),
+        },
+    )
+    return RunResult(
+        run_id,
+        RunStatus.COMMITTED,
+        branch=run_id,
+        commit_id=commit.get_commit().id,
+        written=[written],
+        silver=SilverWrite(
+            partitions=[satcat.path],
+            rows_in=satcat.rows,
+            rows_added=satcat.rows - satcat.previous_rows,
+        ),
+        quarantined_rows=satcat.rejected,
+        quarantine_paths=[satcat.quarantine_path] if satcat.quarantine_path else [],
+    )
+
+
 def ingest_gp(
     groups: Sequence[str],
     *,
@@ -198,6 +262,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m ingest.run", description=__doc__)
     sub = parser.add_subparsers(dest="source", required=True)
     sub.add_parser("spacetrack", help="full GP catalog from Space-Track (catalog source)")
+    sub.add_parser("satcat", help="CelesTrak SATCAT (daily)")
     groups = sub.add_parser("celestrak", help="CelesTrak GP groups (cross-check)")
     groups.add_argument("groups", nargs="+")
     args = parser.parse_args(argv)
@@ -210,6 +275,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 SpaceTrackSettings(), StateStore(spacetrack.DEFAULT_STATE_PATH)
             )
             result = ingest_spacetrack(client=client, repo=repo)
+        elif args.source == "satcat":
+            result = ingest_satcat(
+                client=CelesTrakClient(StateStore(celestrak.DEFAULT_STATE_PATH)), repo=repo
+            )
         else:
             result = ingest_gp(
                 args.groups,

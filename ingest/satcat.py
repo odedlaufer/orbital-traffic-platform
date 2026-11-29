@@ -12,13 +12,23 @@ from __future__ import annotations
 
 import csv
 import io
+import json
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
+import lakefs
 import pyarrow as pa
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from ingest.bronze import snapshot_id
+from ingest.lake import get_object, put_object
 from ingest.omm import ParseResult, Rejected
+from ingest.silver import PARQUET, QUARANTINE_SCHEMA, from_parquet, to_parquet
+from ingest.sources import Fetched
+
+SILVER_SATCAT_PATH = "silver/satcat/data.parquet"
+SATCAT_QUARANTINE_PREFIX = "silver/satcat_quarantine"
 
 ACTIVE_STATUS_CODES = frozenset({"+", "P", "B", "S", "X"})
 OBJECT_TYPES = frozenset({"PAY", "R/B", "DEB", "UNK"})
@@ -109,3 +119,51 @@ def parse_satcat_csv(payload: bytes, *, snapshot_ts: datetime) -> ParseResult:
 
 def is_active(ops_status_code: str | None) -> bool:
     return ops_status_code in ACTIVE_STATUS_CODES
+
+
+@dataclass(frozen=True)
+class SatcatWrite:
+    path: str
+    rows: int
+    previous_rows: int
+    rejected: int
+    quarantine_path: str | None
+
+
+def write_satcat(branch: lakefs.Branch, fetched: Fetched) -> SatcatWrite:
+    """Replace silver SATCAT with this download (lakeFS keeps every earlier version).
+
+    Rows that fail parsing go to `silver/satcat_quarantine/{snapshot_id}.parquet` with the raw
+    CSV row as JSON.
+    """
+    result = parse_satcat_csv(fetched.body, snapshot_ts=fetched.fetched_at)
+    previous = (
+        from_parquet(get_object(branch, SILVER_SATCAT_PATH), SATCAT_SCHEMA).num_rows
+        if branch.object(SILVER_SATCAT_PATH).exists()
+        else 0
+    )
+    put_object(branch, SILVER_SATCAT_PATH, to_parquet(result.table), PARQUET)
+
+    quarantine: str | None = None
+    if result.rejected:
+        raw_rows = list(csv.DictReader(io.StringIO(fetched.body.decode("utf-8-sig"))))
+        quarantine = f"{SATCAT_QUARANTINE_PREFIX}/{snapshot_id(fetched.fetched_at)}.parquet"
+        table = pa.Table.from_pylist(
+            [
+                {
+                    "group": fetched.group,
+                    "snapshot_ts": fetched.fetched_at,
+                    "stage": "parse",
+                    "record_index": r.index,
+                    "norad_id": None if r.norad_id is None else str(r.norad_id),
+                    "reason": r.reason,
+                    "raw": json.dumps(raw_rows[r.index]),
+                }
+                for r in result.rejected
+            ],
+            schema=QUARANTINE_SCHEMA,
+        )
+        put_object(branch, quarantine, to_parquet(table), PARQUET)
+    return SatcatWrite(
+        SILVER_SATCAT_PATH, result.table.num_rows, previous, len(result.rejected), quarantine
+    )

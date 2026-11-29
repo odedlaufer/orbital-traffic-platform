@@ -1,8 +1,9 @@
 """Bronze layer: raw source responses, byte for byte, with HTTP metadata (FR-CAT2).
 
-Each download is stored at `bronze/gp/{group}/{snapshot_id}.json`. Provenance (URL, fetch time,
-validators, SHA-256, run id) is kept as lakeFS user metadata on the object itself, so the file
-stays exactly what CelesTrak returned.
+GP downloads are stored at `bronze/gp/{group}/{snapshot_id}.json`, SATCAT downloads at
+`bronze/satcat/{snapshot_id}.csv`. Provenance (URL, fetch time, validators, SHA-256, run id) is
+kept as lakeFS user metadata on the object itself, so the file stays exactly what the source
+returned.
 """
 
 from __future__ import annotations
@@ -18,7 +19,9 @@ from ingest.lake import put_object
 from ingest.sources import Fetched
 
 BRONZE_GP_PREFIX = "bronze/gp"
+BRONZE_SATCAT_PREFIX = "bronze/satcat"
 JSON = "application/json"
+CSV = "text/csv"
 
 
 @dataclass(frozen=True)
@@ -69,14 +72,19 @@ def group_of(path: str) -> str:
     return path.split("/")[2]
 
 
-def latest_bronze_path(ref: lakefs.Reference, group: str) -> str | None:
-    """Path of the newest bronze snapshot of `group` at `ref` (snapshot ids sort by time)."""
+def latest_object(ref: lakefs.Reference, prefix: str, suffix: str) -> str | None:
+    """Newest object under `prefix` ending in `suffix` (snapshot ids sort by time)."""
     latest: str | None = None
-    for item in ref.objects(prefix=f"{BRONZE_GP_PREFIX}/{group}/"):
+    for item in ref.objects(prefix=prefix):
         path = item.path
-        if path.endswith(".json") and (latest is None or path > latest):
+        if path.endswith(suffix) and (latest is None or path > latest):
             latest = path
     return latest
+
+
+def latest_bronze_path(ref: lakefs.Reference, group: str) -> str | None:
+    """Path of the newest bronze GP snapshot of `group` at `ref`."""
+    return latest_object(ref, f"{BRONZE_GP_PREFIX}/{group}/", ".json")
 
 
 def latest_bronze_sha256(ref: lakefs.Reference, group: str) -> str | None:
@@ -88,10 +96,19 @@ def latest_bronze_sha256(ref: lakefs.Reference, group: str) -> str | None:
     return metadata.get("sha256")
 
 
+def satcat_bronze_path(fetched_at: datetime) -> str:
+    return f"{BRONZE_SATCAT_PREFIX}/{snapshot_id(fetched_at)}.csv"
+
+
 def write_bronze(
     branch: lakefs.Branch, fetched: Fetched, run_id: str, source: str = "celestrak"
 ) -> BronzeWrite:
-    path = bronze_path(fetched.group, fetched.fetched_at)
+    satcat = fetched.group == "satcat"
+    path = (
+        satcat_bronze_path(fetched.fetched_at)
+        if satcat
+        else bronze_path(fetched.group, fetched.fetched_at)
+    )
     metadata = bronze_metadata(fetched, run_id, source)
-    put_object(branch, path, fetched.body, JSON, metadata=metadata)
+    put_object(branch, path, fetched.body, CSV if satcat else JSON, metadata=metadata)
     return BronzeWrite(fetched.group, path, metadata["sha256"], len(fetched.body))

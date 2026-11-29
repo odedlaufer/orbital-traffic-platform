@@ -16,6 +16,11 @@ with a lakeFS diff, so validation can run as its own task, independent of the in
 
 The ±5% and "never drop" rules assume groups that cover a stable slice of the catalog (e.g.
 `active`, debris groups); rolling groups such as `last-30-days` naturally shed objects.
+
+SATCAT branches get the same IDs applied to the satellite catalog: DQ-01 (readable CSV; the
+catalog never shrinks, since decayed objects stay in it), DQ-02 (Great Expectations: `norad_id`
+unique and not null, known object types) and DQ-09 (6-digit count never drops). Each branch is
+checked only for the subjects it changed.
 """
 
 from __future__ import annotations
@@ -38,6 +43,9 @@ os.environ.setdefault("GX_ANALYTICS_ENABLED", "false")
 
 import great_expectations as gx
 from great_expectations.data_context.types.base import ProgressBarsConfig
+from great_expectations.expectations.core.expect_column_distinct_values_to_be_in_set import (
+    ExpectColumnDistinctValuesToBeInSet,
+)
 from great_expectations.expectations.core.expect_column_to_exist import ExpectColumnToExist
 from great_expectations.expectations.core.expect_column_values_to_be_between import (
     ExpectColumnValuesToBeBetween,
@@ -45,17 +53,28 @@ from great_expectations.expectations.core.expect_column_values_to_be_between imp
 from great_expectations.expectations.core.expect_column_values_to_be_of_type import (
     ExpectColumnValuesToBeOfType,
 )
+from great_expectations.expectations.core.expect_column_values_to_be_unique import (
+    ExpectColumnValuesToBeUnique,
+)
 from great_expectations.expectations.core.expect_column_values_to_not_be_null import (
     ExpectColumnValuesToNotBeNull,
 )
 from great_expectations.expectations.core.expect_compound_columns_to_be_unique import (
     ExpectCompoundColumnsToBeUnique,
 )
+from great_expectations.expectations.expectation import Expectation
 
-from ingest.bronze import BRONZE_GP_PREFIX, group_of, latest_bronze_path
+from ingest.bronze import (
+    BRONZE_GP_PREFIX,
+    BRONZE_SATCAT_PREFIX,
+    group_of,
+    latest_bronze_path,
+    latest_object,
+)
 from ingest.lake import LakeSettings, ensure_repository, get_object, make_client
 from ingest.omm import SCHEMA, SIX_DIGIT_THRESHOLD, load_omm_json
 from ingest.run import parse_run_id
+from ingest.satcat import OBJECT_TYPES, SATCAT_SCHEMA, SILVER_SATCAT_PATH, parse_satcat_csv
 from ingest.silver import SILVER_GP_PREFIX, from_parquet
 
 COUNT_TOLERANCE = 0.05
@@ -199,27 +218,86 @@ def check_six_digit(group: str, current: int, previous: int | None) -> CheckResu
 
 
 def check_silver_expectations(table: pa.Table) -> CheckResult:
-    """DQ-02: Great Expectations suite over silver rows."""
+    """DQ-02: Great Expectations suite over silver GP element rows."""
+    expectations: list[Expectation] = []
+    for column in REQUIRED_SILVER_COLUMNS:
+        expectations += [
+            ExpectColumnToExist(column=column),
+            ExpectColumnValuesToNotBeNull(column=column),
+        ]
+    expectations += [
+        ExpectCompoundColumnsToBeUnique(column_list=["norad_id", "epoch"]),
+        ExpectColumnValuesToBeOfType(column="norad_id", type_="int64"),
+        ExpectColumnValuesToBeBetween(column="norad_id", min_value=1, max_value=MAX_CATALOG_NUMBER),
+    ]
+    return _run_suite("silver", "gp_elements", table, expectations)
+
+
+def check_satcat_expectations(table: pa.Table) -> CheckResult:
+    """DQ-02 for the satellite catalog: one row per object, known object types."""
+    expectations: list[Expectation] = [
+        ExpectColumnValuesToNotBeNull(column="norad_id"),
+        ExpectColumnValuesToBeUnique(column="norad_id"),
+        ExpectColumnValuesToBeOfType(column="norad_id", type_="int64"),
+        ExpectColumnValuesToNotBeNull(column="object_type"),
+        ExpectColumnDistinctValuesToBeInSet(column="object_type", value_set=sorted(OBJECT_TYPES)),
+    ]
+    return _run_suite("satcat", "satcat", table, expectations)
+
+
+def check_satcat_payload(current: bytes, previous: bytes | None) -> list[CheckResult]:
+    """DQ-01 and DQ-09 for a SATCAT download: readable, never shrinking, 6-digit count kept."""
+    try:
+        current_ids = _satcat_ids(current)
+    except ValueError as exc:
+        return [_result("DQ-01", Severity.BLOCK, False, "satcat", f"unreadable CSV: {exc}")]
+    if not current_ids:
+        return [_result("DQ-01", Severity.BLOCK, False, "satcat", "no catalog rows")]
+    if previous is None:
+        return [
+            _result(
+                "DQ-01",
+                Severity.BLOCK,
+                True,
+                "satcat",
+                f"{len(current_ids)} objects; no previous catalog on main",
+                rows=len(current_ids),
+            ),
+            check_six_digit("satcat", _six_digit(current_ids), None),
+        ]
+    previous_ids = _satcat_ids(previous)
+    return [
+        _result(
+            "DQ-01",
+            Severity.BLOCK,
+            len(current_ids) >= len(previous_ids),
+            "satcat",
+            f"{len(current_ids)} objects vs {len(previous_ids)} previously "
+            "(the catalog never shrinks)",
+            rows=len(current_ids),
+            previous_rows=len(previous_ids),
+        ),
+        check_six_digit("satcat", _six_digit(current_ids), _six_digit(previous_ids)),
+    ]
+
+
+def _run_suite(
+    subject: str, name: str, table: pa.Table, expectations: list[Expectation]
+) -> CheckResult:
     if table.num_rows == 0:
-        return _result("DQ-02", Severity.BLOCK, True, "silver", "no silver rows to check")
+        return _result("DQ-02", Severity.BLOCK, True, subject, f"no {name} rows to check")
 
     logging.getLogger("great_expectations").setLevel(logging.ERROR)
     context = gx.get_context(mode="ephemeral")
     context.variables.progress_bars = ProgressBarsConfig(globally=False)
     batch_definition = (
-        context.data_sources.add_pandas("silver")
-        .add_dataframe_asset("gp_elements")
-        .add_batch_definition_whole_dataframe("touched_partitions")
+        context.data_sources.add_pandas(subject)
+        .add_dataframe_asset(name)
+        .add_batch_definition_whole_dataframe("touched")
     )
-    suite = context.suites.add(gx.ExpectationSuite(name="gp_elements"))
-    for column in REQUIRED_SILVER_COLUMNS:
-        suite.add_expectation(ExpectColumnToExist(column=column))
-        suite.add_expectation(ExpectColumnValuesToNotBeNull(column=column))
-    suite.add_expectation(ExpectCompoundColumnsToBeUnique(column_list=["norad_id", "epoch"]))
-    suite.add_expectation(ExpectColumnValuesToBeOfType(column="norad_id", type_="int64"))
-    suite.add_expectation(
-        ExpectColumnValuesToBeBetween(column="norad_id", min_value=1, max_value=MAX_CATALOG_NUMBER)
-    )
+    suite = context.suites.add(gx.ExpectationSuite(name=name))
+    for expectation in expectations:
+        suite.add_expectation(expectation)
 
     batch = batch_definition.get_batch(batch_parameters={"dataframe": table.to_pandas()})
     outcome = batch.validate(suite)
@@ -232,7 +310,7 @@ def check_silver_expectations(table: pa.Table) -> CheckResult:
         "DQ-02",
         Severity.BLOCK,
         bool(outcome.success),
-        "silver",
+        subject,
         f"{len(outcome.results)} expectations on {table.num_rows} rows"
         + (f"; failed: {', '.join(failed)}" if failed else ""),
         rows=table.num_rows,
@@ -278,15 +356,26 @@ def validate_ingest_branch(
             )
         )
 
+    gp_bronze = bool(changed_objects(main, branch, f"{BRONZE_GP_PREFIX}/"))
     silver_paths = [
         p
         for p in changed_objects(main, branch, f"{SILVER_GP_PREFIX}/")
         if p.endswith("/data.parquet")
     ]
-    silver = pa.concat_tables(
-        [SCHEMA.empty_table()] + [from_parquet(get_object(branch, p), SCHEMA) for p in silver_paths]
-    )
-    results.append(check_silver_expectations(silver))
+    if gp_bronze or silver_paths:
+        silver = pa.concat_tables(
+            [SCHEMA.empty_table()]
+            + [from_parquet(get_object(branch, p), SCHEMA) for p in silver_paths]
+        )
+        results.append(check_silver_expectations(silver))
+
+    for path in changed_objects(main, branch, f"{BRONZE_SATCAT_PREFIX}/"):
+        previous_path = latest_object(main, f"{BRONZE_SATCAT_PREFIX}/", ".csv")
+        previous = get_object(main, previous_path) if previous_path else None
+        results.extend(check_satcat_payload(get_object(branch, path), previous))
+    if SILVER_SATCAT_PATH in changed_objects(main, branch, "silver/satcat/"):
+        satcat = from_parquet(get_object(branch, SILVER_SATCAT_PATH), SATCAT_SCHEMA)
+        results.append(check_satcat_expectations(satcat))
 
     return ValidationReport(
         run_id=branch_id,
@@ -344,6 +433,12 @@ def _catalog_numbers(payload: bytes) -> set[int]:
         except (KeyError, TypeError, ValueError):
             continue  # unparseable ids are already quarantined by the parser
     return ids
+
+
+def _satcat_ids(payload: bytes) -> set[int]:
+    """Catalog numbers in a SATCAT CSV (parsed rows only; rejected rows are quarantined)."""
+    table = parse_satcat_csv(payload, snapshot_ts=datetime.now(UTC)).table
+    return {int(i) for i in table.column("norad_id").to_pylist() if i is not None}
 
 
 def _six_digit(ids: set[int]) -> int:
