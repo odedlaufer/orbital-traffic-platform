@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 COMPOSE := docker compose --profile lake
 
-.PHONY: help setup lint format env up down ps logs
+.PHONY: help setup lint format typecheck test check env up down ps logs lake-init
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -21,6 +21,14 @@ lint: ## Lint and check formatting
 format: ## Fix lint issues and format
 	uv run --frozen ruff check --fix .
 	uv run --frozen ruff format .
+
+typecheck: ## Static type check (mypy --strict)
+	uv run --frozen mypy
+
+test: ## Unit tests
+	uv run --frozen pytest
+
+check: lint typecheck test ## Lint, type check and test
 
 # ---------------------------------------------------------------- platform
 
@@ -48,3 +56,6 @@ ps: ## Show service state and health
 
 logs: ## Follow platform logs
 	$(COMPOSE) logs -f --tail=100
+
+lake-init: .env ## Create the lakeFS repository if missing (stack must be up)
+	uv run --frozen python -m ingest.lake init

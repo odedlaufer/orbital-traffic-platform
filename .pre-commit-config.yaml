@@ -25,6 +25,13 @@ repos:
         language: system
         types_or: [python, pyi]
 
+      - id: mypy
+        name: mypy
+        entry: uv run --frozen mypy
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false
+
       - id: uv-lock
         name: uv.lock in sync with pyproject.toml
         entry: uv lock --check
