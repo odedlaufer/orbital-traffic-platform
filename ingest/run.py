@@ -32,6 +32,7 @@ from ingest.bronze import (
 )
 from ingest.celestrak import CelesTrakClient
 from ingest.lake import LakeSettings, ensure_repository, make_client
+from ingest.migration import MigrationReport, Snapshot, write_migration_report
 from ingest.omm import deduplicate
 from ingest.satcat import write_satcat
 from ingest.silver import SilverWrite, parse_snapshot, upsert_elements, write_quarantine
@@ -68,6 +69,8 @@ class RunResult:
     unchanged: list[str] = field(default_factory=list)
     not_modified: list[str] = field(default_factory=list)
     skipped: list[Skipped] = field(default_factory=list)
+    migration: MigrationReport | None = None
+    migration_path: str | None = None
 
 
 def run_id_for(source: str, at: datetime) -> str:
@@ -136,19 +139,27 @@ def ingest_snapshots(
     quarantined_rows = sum(snapshot.quarantine.num_rows for snapshot in parsed)
     new_rows = deduplicate(pa.concat_tables([snapshot.elements for snapshot in parsed]))
     silver = upsert_elements(branch, new_rows)
+    groups = [w.group for w in written]
+    migration_path, migration = write_migration_report(
+        branch,
+        main,
+        new_rows,
+        Snapshot(run_id, source, groups, max(f.fetched_at for f in changed)),
+    )
 
     commit = branch.commit(
-        message=f"ingest({source}): {', '.join(w.group for w in written)}",
+        message=f"ingest({source}): {', '.join(groups)}",
         metadata={
             "run_id": run_id,
             "source": source,
-            "groups": ",".join(w.group for w in written),
+            "groups": ",".join(groups),
             "bronze_objects": str(len(written)),
             "bronze_bytes": str(sum(w.size_bytes for w in written)),
             "silver_rows_in": str(silver.rows_in),
             "silver_rows_added": str(silver.rows_added),
             "silver_partitions": str(len(silver.partitions)),
             "quarantined_rows": str(quarantined_rows),
+            "six_digit_objects": str(migration.six_digit),
         },
     )
     return RunResult(
@@ -163,6 +174,8 @@ def ingest_snapshots(
         unchanged=unchanged,
         not_modified=not_modified,
         skipped=skipped,
+        migration=migration,
+        migration_path=migration_path,
     )
 
 
@@ -292,6 +305,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"TRANSIENT: {exc}", file=sys.stderr)
         return 3
 
+    print_result(result)
+    return 0
+
+
+def print_result(result: RunResult) -> None:
     print(f"{result.run_id}: {result.status}")
     for w in result.written:
         print(f"  wrote     {w.group}: {w.size_bytes} bytes -> {w.path}")
@@ -302,6 +320,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if result.quarantined_rows:
         print(f"  QUARANTINED {result.quarantined_rows} rows: {', '.join(result.quarantine_paths)}")
+    if result.migration is not None:
+        m = result.migration
+        change = (
+            ""
+            if m.previous_six_digit is None
+            else f"; +{len(m.new_six_digit)} -{len(m.gone_six_digit)} since previous"
+        )
+        print(
+            f"  migration {m.six_digit} of {m.objects} objects need 6 digits "
+            f"({m.beyond_alpha5} beyond Alpha-5){change} -> {result.migration_path}"
+        )
     for group in result.unchanged:
         print(f"  unchanged {group}: identical to latest snapshot on main")
     for group in result.not_modified:
@@ -310,7 +339,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"  skipped   {s.group}: {s.reason}")
     if result.commit_id:
         print(f"  branch {result.branch} commit {result.commit_id}")
-    return 0
 
 
 if __name__ == "__main__":
