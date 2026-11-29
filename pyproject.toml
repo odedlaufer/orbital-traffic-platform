@@ -7,6 +7,7 @@ license = "MIT"
 requires-python = ">=3.12,<3.13"
 authors = [{ name = "Oded Laufer", email = "odedlaufer1@gmail.com" }]
 dependencies = [
+    "httpx>=0.29.0",
     "lakefs>=0.17.0",
     "numpy>=2.5.5",
     "pyarrow>=26.0.1",
