@@ -1,0 +1,11 @@
+# Architecture Decision Records
+
+Each significant, hard-to-reverse decision is recorded as an ADR: the context, the decision,
+the alternatives considered and the consequences. ADRs are immutable once accepted; a change
+of direction is a new ADR that supersedes the old one.
+
+File name: `NNNN-short-title.md`. Status: `Proposed`, `Accepted`, `Superseded by ADR-NNNN`.
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-stack.md) | Platform stack | Accepted |
