@@ -1,0 +1,62 @@
+name: ci
+
+# Manual only for now (Actions tab or `gh workflow run ci`). Switch to
+# `pull_request` + `push: [main]` once the pipeline settles (PRD 8.3).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install locked dependencies
+        run: uv sync --frozen
+
+      - name: Pre-commit hooks (hygiene, ruff, mypy, lockfile, actionlint)
+        run: uv run --frozen pre-commit run --all-files --show-diff-on-failure
+
+      - name: Unit tests
+        run: make test
+
+  integration:
+    name: integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install locked dependencies
+        run: uv sync --frozen
+
+      - name: Start lake stack
+        run: make up
+
+      - name: Integration tests
+        run: make test-integration
+
+      - name: Stack logs
+        if: failure()
+        run: docker compose --profile lake logs --no-color --tail=200
+
+      - name: Tear down
+        if: always()
+        run: docker compose --profile lake down --volumes

@@ -14,6 +14,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "actionlint-py>=1.7.12.25",
     "mypy>=2.4.1",
     "pre-commit>=4.7",
     "pyarrow-stubs>=20.0.0.20260819",
