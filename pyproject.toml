@@ -58,7 +58,7 @@ select = [
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["ingest", "tests"]
+packages = ["ingest", "validate", "tests"]
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
