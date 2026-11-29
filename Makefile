@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 COMPOSE := docker compose --profile lake
 
-.PHONY: help setup lint format typecheck test test-integration check env up down ps logs lake-init ingest validate
+.PHONY: help setup lint format typecheck test test-integration check env up down ps logs lake-init ingest validate publish
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -69,3 +69,6 @@ ingest: .env ## Ingest CelesTrak groups to bronze on a new branch, e.g. make ing
 
 validate: .env ## Run DQ checks on an ingest branch: make validate [BRANCH=ingest-celestrak-...]
 	uv run --frozen python -m validate.checks $(if $(BRANCH),--branch $(BRANCH),--latest)
+
+publish: .env ## Audit an ingest branch and merge it to main if it passes: make publish [BRANCH=...]
+	uv run --frozen python -m validate.publish $(if $(BRANCH),--branch $(BRANCH),--latest)
