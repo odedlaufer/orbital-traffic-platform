@@ -60,13 +60,27 @@ def bronze_metadata(fetched: Fetched, run_id: str) -> dict[str, str]:
     return metadata
 
 
-def latest_bronze_sha256(ref: lakefs.Reference, group: str) -> str | None:
-    """SHA-256 of the newest bronze snapshot of `group` at `ref`, or None if there is none."""
+def group_of(path: str) -> str:
+    """Group name from a bronze path `bronze/gp/{group}/{snapshot_id}.json`."""
+    prefix = f"{BRONZE_GP_PREFIX}/"
+    if not path.startswith(prefix) or path.count("/") != 3:  # noqa: PLR2004
+        raise ValueError(f"not a bronze GP path: {path!r}")
+    return path.split("/")[2]
+
+
+def latest_bronze_path(ref: lakefs.Reference, group: str) -> str | None:
+    """Path of the newest bronze snapshot of `group` at `ref` (snapshot ids sort by time)."""
     latest: str | None = None
     for item in ref.objects(prefix=f"{BRONZE_GP_PREFIX}/{group}/"):
         path = item.path
         if path.endswith(".json") and (latest is None or path > latest):
             latest = path
+    return latest
+
+
+def latest_bronze_sha256(ref: lakefs.Reference, group: str) -> str | None:
+    """SHA-256 of the newest bronze snapshot of `group` at `ref`, or None if there is none."""
+    latest = latest_bronze_path(ref, group)
     if latest is None:
         return None
     metadata = ref.object(latest).stat().metadata or {}
