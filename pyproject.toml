@@ -8,6 +8,7 @@ requires-python = ">=3.12,<3.13"
 authors = [{ name = "Oded Laufer", email = "odedlaufer1@gmail.com" }]
 dependencies = [
     "lakefs>=0.17.0",
+    "numpy>=2.5.5",
     "pyarrow>=26.0.1",
     "pydantic-settings>=2.16.3",
 ]
@@ -41,7 +42,17 @@ select = [
     "N",    # pep8-naming
     "PL",   # pylint
     "RUF",  # ruff-specific
+    "TID",  # flake8-tidy-imports (banned APIs)
+    "DTZ",  # flake8-datetimez (no naive datetimes)
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR2004"]  # literal expected values are clearer in tests
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"sgp4.io".msg = "Legacy TLE API. Use OMM (sgp4.omm) - ADR-002."
+"sgp4.exporter".msg = "Exports TLEs. Use OMM - ADR-002."
+"skyfield.iokit.parse_tle_file".msg = "TLE parser. Use OMM - ADR-002."
 
 [tool.mypy]
 python_version = "3.12"
