@@ -1,38 +1,23 @@
 """Phase 0 gate: branch, write Parquet, commit, merge to main, read back.
 
-Runs against the compose stack (`make up`) in a throwaway repository that is
-deleted afterwards, so the `orbits` repository is never touched.
+Runs against the compose stack (`make up`) in a throwaway repository (see conftest.py).
 """
 
 from __future__ import annotations
 
 import io
-import uuid
-from collections.abc import Iterator
 
 import lakefs
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from ingest.lake import LakeSettings, ensure_repository, get_object, make_client, put_object
+from ingest.lake import get_object, put_object
 
 pytestmark = pytest.mark.integration
 
 PARQUET = "application/vnd.apache.parquet"
 PATH = "silver/smoke/sample.parquet"
-
-
-@pytest.fixture
-def repo() -> Iterator[lakefs.Repository]:
-    name = f"smoke-{uuid.uuid4().hex[:8]}"
-    settings = LakeSettings(
-        repository=name,
-        storage_namespace=f"s3://lakefs-data/_smoke/{name}",
-    )
-    repository = ensure_repository(make_client(settings), settings)
-    yield repository
-    repository.delete()
 
 
 def sample_table() -> pa.Table:

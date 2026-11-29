@@ -52,13 +52,21 @@ def ensure_repository(client: Client, settings: LakeSettings) -> lakefs.Reposito
     )
 
 
-def put_object(branch: lakefs.Branch, path: str, data: bytes, content_type: str) -> None:
-    """Upload bytes to a branch through the lakeFS API.
+def put_object(
+    branch: lakefs.Branch,
+    path: str,
+    data: bytes,
+    content_type: str,
+    metadata: dict[str, str] | None = None,
+) -> None:
+    """Upload bytes (and optional user metadata) to a branch through the lakeFS API.
 
     Pre-signed URLs are disabled: they would point at the object store's
     in-cluster hostname, which is not reachable from the host.
     """
-    branch.object(path).upload(data, mode="wb", pre_sign=False, content_type=content_type)
+    branch.object(path).upload(
+        data, mode="wb", pre_sign=False, content_type=content_type, metadata=metadata
+    )
 
 
 def get_object(ref: lakefs.Reference, path: str) -> bytes:
