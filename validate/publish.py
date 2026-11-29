@@ -11,13 +11,16 @@
 4. **Publish**: if no blocking check failed, the branch is merged into main with the run id and
    check summary in the merge commit's message and metadata. Otherwise, or if main changed in a
    conflicting way, the branch is kept unmerged for inspection.
+5. **Announce**: after a merge, `notify` receives a `catalog.merged` event with the merge commit
+   (the CLI sends it to NATS JetStream). A failed announcement does not undo the merge; it is
+   reported so the event can be re-emitted.
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
@@ -36,6 +39,7 @@ from validate.checks import (
     latest_ingest_branch,
     validate_ingest_branch,
 )
+from validate.events import CatalogMerged, Emitted, emit
 from validate.physics import REJECTED_SCHEMA, validate_physics
 
 REPORT_PREFIX = "_reports/validation"
@@ -61,6 +65,8 @@ class PublishResult:
     merged: bool
     merge_commit: str | None = None
     blocked_reason: str | None = None
+    event: CatalogMerged | None = None
+    event_error: str | None = None
 
 
 def report_path(run_id: str) -> str:
@@ -126,6 +132,7 @@ def audit_and_publish(
     *,
     default_branch: str = "main",
     now: datetime | None = None,
+    notify: Callable[[CatalogMerged], Emitted] | None = None,
 ) -> PublishResult:
     checked_at = now or datetime.now(UTC)
     main = repo.branch(default_branch)
@@ -173,7 +180,31 @@ def audit_and_publish(
             merged=False,
             blocked_reason=f"merge conflict with {default_branch}; re-run the ingest ({exc})",
         )
-    return PublishResult(branch_id, report, physics, path, merged=True, merge_commit=merge_commit)
+    event = CatalogMerged(
+        run_id=branch_id,
+        repository=repo.id,
+        branch=branch_id,
+        merge_commit=merge_commit,
+        merged_at=checked_at.isoformat(),
+        checks=report.summary(),
+        report=path,
+    )
+    event_error: str | None = None
+    if notify is not None:
+        try:
+            notify(event)
+        except Exception as exc:  # any transport failure is reported, not raised
+            event_error = f"{type(exc).__name__}: {exc}"
+    return PublishResult(
+        branch_id,
+        report,
+        physics,
+        path,
+        merged=True,
+        merge_commit=merge_commit,
+        event=event,
+        event_error=event_error,
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -186,7 +217,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     settings = LakeSettings()
     repo = ensure_repository(make_client(settings), settings)
     branch_id = args.branch or latest_ingest_branch(repo)
-    result = audit_and_publish(repo, branch_id)
+    result = audit_and_publish(repo, branch_id, notify=emit)
 
     verdict = "MERGED" if result.merged else "BLOCKED"
     print(f"{branch_id}: {verdict} ({result.report.summary()})")
@@ -194,11 +225,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         status = "ok  " if r.passed else ("FAIL" if r.severity is Severity.BLOCK else "warn")
         print(f"  {status} {r.check} {r.subject}: {r.detail}")
     print(f"  report {result.report_path}")
-    if result.merged:
-        print(f"  merged into main as {result.merge_commit}")
-    else:
+    if not result.merged:
         print(f"  NOT MERGED: {result.blocked_reason}")
-    return 0 if result.merged else 1
+        return 1
+    print(f"  merged into main as {result.merge_commit}")
+    if result.event_error:
+        print(f"  EVENT NOT SENT: {result.event_error}")
+        print(f"  re-emit with: python -m validate.events emit --run-id {branch_id}")
+        return 4
+    print(f"  announced catalog.merged for {branch_id}")
+    return 0
 
 
 if __name__ == "__main__":
