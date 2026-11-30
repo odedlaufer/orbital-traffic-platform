@@ -49,6 +49,9 @@ select = [
     "DTZ",  # flake8-datetimez (no naive datetimes)
 ]
 
+[tool.ruff.lint.pylint]
+max-args = 6  # ingest entry points take keyword-only collaborators (client, repo, clock, landing)
+
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["PLR2004"]  # literal expected values are clearer in tests
 
