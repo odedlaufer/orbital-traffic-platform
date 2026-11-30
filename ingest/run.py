@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -32,6 +32,7 @@ from ingest.bronze import (
 )
 from ingest.celestrak import CelesTrakClient
 from ingest.lake import LakeSettings, ensure_repository, make_client
+from ingest.landing import Landing
 from ingest.migration import MigrationReport, Snapshot, write_migration_report
 from ingest.omm import deduplicate
 from ingest.satcat import write_satcat
@@ -71,6 +72,7 @@ class RunResult:
     skipped: list[Skipped] = field(default_factory=list)
     migration: MigrationReport | None = None
     migration_path: str | None = None
+    replayed: list[str] = field(default_factory=list)
 
 
 def run_id_for(source: str, at: datetime) -> str:
@@ -88,16 +90,21 @@ def parse_run_id(name: str) -> tuple[str, datetime] | None:
 
 def ingest_snapshots(
     source: str,
-    fetch: Callable[[], Sequence[FetchOutcome]],
+    fetch: Callable[[], Iterable[FetchOutcome]],
     *,
     repo: lakefs.Repository,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     default_branch: str = "main",
+    landing: Landing | None = None,
 ) -> RunResult:
     """Fetch with `fetch` and commit changed downloads to a new `ingest-{source}-*` branch.
 
     Refusals propagate (`SourceRefusedError`, `SourceBlockedError`) before any branch is
     created, so a refused run leaves the lake untouched.
+
+    With `landing`, each download is saved to disk as soon as it arrives and removed once
+    committed (or found identical to main); downloads left by an interrupted run are replayed
+    instead of fetching.
     """
     run_id = run_id_for(source, now())
 
@@ -105,11 +112,16 @@ def ingest_snapshots(
     main = repo.branch(default_branch)
     main.head.get_commit()
 
+    replayed = landing.pending(source) if landing is not None else []
+    outcomes: Iterable[FetchOutcome] = replayed or fetch()
+
     fetched: list[Fetched] = []
     not_modified: list[str] = []
     skipped: list[Skipped] = []
-    for outcome in fetch():
+    for outcome in outcomes:
         if isinstance(outcome, Fetched):
+            if landing is not None and not replayed:
+                landing.save(source, outcome)
             fetched.append(outcome)
         elif isinstance(outcome, NotModified):
             not_modified.append(outcome.group)
@@ -119,12 +131,14 @@ def ingest_snapshots(
     changed = [f for f in fetched if latest_bronze_sha256(main, f.group) != sha256_hex(f.body)]
     unchanged = [f.group for f in fetched if f not in changed]
     if not changed:
+        _settle(landing, source, fetched)
         return RunResult(
             run_id,
             RunStatus.NOTHING_NEW,
             unchanged=unchanged,
             not_modified=not_modified,
             skipped=skipped,
+            replayed=[f.group for f in replayed],
         )
 
     branch = repo.branch(run_id).create(source_reference=default_branch)
@@ -162,6 +176,7 @@ def ingest_snapshots(
             "six_digit_objects": str(migration.six_digit),
         },
     )
+    _settle(landing, source, fetched)
     return RunResult(
         run_id,
         RunStatus.COMMITTED,
@@ -176,7 +191,15 @@ def ingest_snapshots(
         skipped=skipped,
         migration=migration,
         migration_path=migration_path,
+        replayed=[f.group for f in replayed],
     )
+
+
+def _settle(landing: Landing | None, source: str, fetched: Sequence[Fetched]) -> None:
+    """Drop landed downloads that are now in lakeFS or identical to main."""
+    if landing is not None:
+        for f in fetched:
+            landing.discard(source, f)
 
 
 def ingest_satcat(
@@ -185,13 +208,21 @@ def ingest_satcat(
     repo: lakefs.Repository,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     default_branch: str = "main",
+    landing: Landing | None = None,
 ) -> RunResult:
-    """Ingest CelesTrak's SATCAT (FR-CAT5) onto an `ingest-satcat-*` branch."""
+    """Ingest CelesTrak's SATCAT (FR-CAT5) onto an `ingest-satcat-*` branch.
+
+    With `landing`, behaves like `ingest_snapshots`: the download is saved before anything
+    else, and a download left by an interrupted run is replayed instead of fetching.
+    """
     run_id = run_id_for("satcat", now())
     main = repo.branch(default_branch)
     main.head.get_commit()
 
-    outcome = client.fetch_satcat()
+    replayed = landing.pending("satcat")[:1] if landing is not None else []
+    outcome = replayed[0] if replayed else client.fetch_satcat()
+    if isinstance(outcome, Fetched) and landing is not None and not replayed:
+        landing.save("satcat", outcome)
     if isinstance(outcome, Skipped):
         return RunResult(run_id, RunStatus.NOTHING_NEW, skipped=[outcome])
     if isinstance(outcome, NotModified):
@@ -200,7 +231,13 @@ def ingest_satcat(
     if latest is not None and (main.object(latest).stat().metadata or {}).get(
         "sha256"
     ) == sha256_hex(outcome.body):
-        return RunResult(run_id, RunStatus.NOTHING_NEW, unchanged=[outcome.group])
+        _settle(landing, "satcat", [outcome])
+        return RunResult(
+            run_id,
+            RunStatus.NOTHING_NEW,
+            unchanged=[outcome.group],
+            replayed=[f.group for f in replayed],
+        )
 
     branch = repo.branch(run_id).create(source_reference=default_branch)
     written = write_bronze(branch, outcome, run_id, "celestrak")
@@ -218,6 +255,7 @@ def ingest_satcat(
             "quarantined_rows": str(satcat.rejected),
         },
     )
+    _settle(landing, "satcat", [outcome])
     return RunResult(
         run_id,
         RunStatus.COMMITTED,
@@ -231,6 +269,7 @@ def ingest_satcat(
         ),
         quarantined_rows=satcat.rejected,
         quarantine_paths=[satcat.quarantine_path] if satcat.quarantine_path else [],
+        replayed=[f.group for f in replayed],
     )
 
 
@@ -241,16 +280,19 @@ def ingest_gp(
     repo: lakefs.Repository,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     default_branch: str = "main",
+    landing: Landing | None = None,
 ) -> RunResult:
     """Ingest CelesTrak GP groups (cross-check / fallback path)."""
     if not groups:
         raise ValueError("at least one group is required")
     return ingest_snapshots(
         "celestrak",
-        lambda: [client.fetch_group(group) for group in groups],
+        # A generator, so each group is landed before the next request is made.
+        lambda: (client.fetch_group(group) for group in groups),
         repo=repo,
         now=now,
         default_branch=default_branch,
+        landing=landing,
     )
 
 
@@ -260,6 +302,7 @@ def ingest_spacetrack(
     repo: lakefs.Repository,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     default_branch: str = "main",
+    landing: Landing | None = None,
 ) -> RunResult:
     """Ingest the full GP catalog from Space-Track (the catalog source, ADR-0006)."""
     return ingest_snapshots(
@@ -268,6 +311,7 @@ def ingest_spacetrack(
         repo=repo,
         now=now,
         default_branch=default_branch,
+        landing=landing,
     )
 
 
@@ -288,13 +332,14 @@ def source_parser(prog: str, description: str | None) -> argparse.ArgumentParser
 
 def ingest_source(args: argparse.Namespace, repo: lakefs.Repository) -> RunResult:
     """Run the ingest selected by `source_parser` arguments with the production clients."""
+    landing = Landing()
     if args.source == "spacetrack":
         client = SpaceTrackClient(SpaceTrackSettings(), StateStore(spacetrack.DEFAULT_STATE_PATH))
-        return ingest_spacetrack(client=client, repo=repo)
+        return ingest_spacetrack(client=client, repo=repo, landing=landing)
     celestrak_client = CelesTrakClient(StateStore(celestrak.DEFAULT_STATE_PATH))
     if args.source == "satcat":
-        return ingest_satcat(client=celestrak_client, repo=repo)
-    return ingest_gp(args.groups, client=celestrak_client, repo=repo)
+        return ingest_satcat(client=celestrak_client, repo=repo, landing=landing)
+    return ingest_gp(args.groups, client=celestrak_client, repo=repo, landing=landing)
 
 
 def run_ingest(ingest: Callable[[], RunResult]) -> RunResult | int:
@@ -321,6 +366,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def print_result(result: RunResult) -> None:
     print(f"{result.run_id}: {result.status}")
+    for group in result.replayed:
+        print(f"  replayed  {group}: landed download from an interrupted run (no request made)")
     for w in result.written:
         print(f"  wrote     {w.group}: {w.size_bytes} bytes -> {w.path}")
     if result.silver:
