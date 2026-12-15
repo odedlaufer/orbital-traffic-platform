@@ -55,6 +55,28 @@ env: .env ## Generate .env with random local secrets (kept if it exists)
 up: .env image ## Start the platform and wait until healthy
 	$(COMPOSE) up -d --wait --wait-timeout 180
 
+# Everything of ours joins this network, including the task containers Kestra starts (flows/*.yml).
+NETWORK := orbital-traffic-platform_default
+
+.PHONY: solo
+
+solo: ## Stop every other project's containers, then start only this platform (for demos)
+	@running="$$(docker ps --format '{{.ID}} {{.Names}}')" || exit 1; \
+	ours=" $$(docker ps -q --filter network=$(NETWORK) | tr '\n' ' ') "; \
+	others=""; \
+	while read -r id name; do \
+	    case "$$ours" in *" $$id "*) ;; *) others="$$others $$name" ;; esac; \
+	done <<< "$$running"; \
+	if [ -n "$$running" ] && [ -n "$$others" ]; then \
+	    echo "stopping other containers; start them again with:"; \
+	    echo "  docker start$$others"; \
+	    docker stop $$others > /dev/null; \
+	else \
+	    echo "no other containers running"; \
+	fi
+	@$(MAKE) --no-print-directory up
+	@$(MAKE) --no-print-directory ps
+
 down: ## Stop the platform (data volumes are kept)
 	$(COMPOSE) down
 
