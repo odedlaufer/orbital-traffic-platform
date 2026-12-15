@@ -30,6 +30,8 @@ Backfill a sample of **463 objects** over two years (2024-12-01 to 2026-12-01) t
 | Re-entered during the window | 50 | Reentry detection |
 | Other active payloads | 88 | Manoeuvres across altitudes |
 
+- The whole orbit must be in LEO (apogee below 2,000 km). A low perigee alone would also admit
+  rocket stages on transfer orbits, which meet the atmosphere only briefly.
 - Within a cohort, objects are spread evenly over perigee altitude, so storm effects can be
   compared per altitude band. A cohort with too few objects is not filled up from another.
 - The sample is picked once from SATCAT into `ingest/history_sample.csv` and frozen in Git. It can

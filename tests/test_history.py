@@ -55,6 +55,7 @@ def obj(norad_id: int, name: str = "SAT", **overrides: Any) -> dict[str, Any]:
         "ops_status_code": "+",
         "launch_date": date(2020, 1, 1),
         "perigee_km": 500.0,
+        "apogee_km": 520.0,
         "orbit_center": "EA",
         "snapshot_ts": NOW,
     }
@@ -109,7 +110,9 @@ class TestSample:
         [
             {"launch_date": BOUNDARIES[0]},  # launched inside the window
             {"launch_date": None},
-            {"perigee_km": 2_000.0},  # not LEO
+            {"apogee_km": 35_786.0},  # transfer orbit: only the perigee is in LEO
+            {"apogee_km": 2_000.0},
+            {"apogee_km": None},
             {"perigee_km": None},
             {"orbit_center": "MO"},
             {"ops_status_code": "-"},
