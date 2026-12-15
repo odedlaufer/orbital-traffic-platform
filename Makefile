@@ -112,8 +112,8 @@ population: .env ## Population tables for the newest catalog snapshot (FR-AN1)
 
 .PHONY: screen
 
-screen: .env ## Screen the newest merged catalog for close approaches: [HOURS=72]
-	uv run --frozen python -m screening.run $(if $(HOURS),--hours $(HOURS),)
+screen: .env ## Screen the newest catalog 72 h ahead and publish: [WORKERS=all] [HOURS=n prints only]
+	uv run --frozen python -m screening.run $(if $(HOURS),--hours $(HOURS),) $(if $(WORKERS),--workers $(WORKERS),)
 
 .PHONY: report-data report report-preview report-publish
 

@@ -15,8 +15,17 @@ from skyfield.api import EarthSatellite, load
 
 from analytics.population import Inputs
 from ingest.omm import parse_omm
-from screening.engine import Catalog, Counts, Screener, Settings, deduplicate
-from screening.run import Screening, print_screening, screen, select_objects
+from screening.engine import (
+    CONJUNCTION_SCHEMA,
+    Catalog,
+    Counts,
+    Screener,
+    Settings,
+    deduplicate,
+)
+from screening.parallel import screen, split
+from screening.publish import check_conjunctions, conjunction_stats
+from screening.run import print_screening, select_objects
 from tests.factories import omm_record
 from tests.test_history import obj, satcat
 from validate.physics import validate_physics
@@ -220,10 +229,110 @@ def test_summary_separates_passes_from_formations(capsys: pytest.CaptureFixture[
     inputs = Inputs("c", "20261215T080000Z", "x", table, satcat(obj(7, "VISITOR")))
     settings = Settings(inputs.taken_at, hours=2)
 
-    result: Screening = screen(table, settings)
+    result = screen(table, settings, workers=1)
     print_screening(result, settings, inputs)
 
     output = capsys.readouterr().out
     assert "4 objects, 241 steps of 30 s" in output
     assert "flying together" in output
     assert "7 VISITOR / 100001 ?" in output
+
+
+def passes(*rows: tuple[int, int, float, float, float]) -> pa.Table:
+    """Conjunctions from (primary, secondary, hours from the start, miss, relative speed)."""
+    return pa.Table.from_pylist(
+        [
+            {
+                "primary_id": one,
+                "secondary_id": other,
+                "tca": START + timedelta(hours=hours),
+                "miss_km": miss,
+                "rel_speed_kms": speed,
+                "primary_age_h": 1.0,
+                "secondary_age_h": 1.0,
+            }
+            for one, other, hours, miss, speed in rows
+        ],
+        schema=CONJUNCTION_SCHEMA,
+    )
+
+
+def test_ray_gives_the_same_result_as_one_core() -> None:
+    table = elements(*crowded_shell(150))
+    settings = Settings(START, hours=5, report_km=15.0)
+
+    alone = screen(table, settings, workers=1)
+    parallel = screen(table, settings, workers=2)
+
+    assert parallel.conjunctions.equals(alone.conjunctions)
+    assert parallel.counts == alone.counts
+    assert alone.conjunctions.num_rows > 30
+    assert (alone.workers, parallel.workers) == (1, 2)
+
+
+def test_steps_are_split_without_gaps_or_overlap() -> None:
+    ranges = split(8_641)
+
+    assert [step for r in ranges for step in r] == list(range(8_641))
+    assert len(ranges) == 37
+
+
+class TestChecks:
+    ids = pa.chunked_array([[1, 2, 3]])
+    good = (1, 2, 10.0, 0.5, 10.0)
+
+    def failed(self, *rows: tuple[int, int, float, float, float]) -> dict[str, str]:
+        results = check_conjunctions(passes(*rows), Settings(START), self.ids)
+        return {r.check: r.detail for r in results if not r.passed}
+
+    def test_plausible_results_pass(self) -> None:
+        assert self.failed(self.good, (1, 2, 20.0, 5.0, 10.0), (2, 3, 72.0, 1.0, 0.01)) == {}
+        assert self.failed() == {}
+
+    @pytest.mark.parametrize(
+        ("row", "problem"),
+        [
+            ((1, 2, 11.0, 5.1, 10.0), "1 too far apart"),
+            ((1, 2, 72.1, 1.0, 10.0), "1 outside the horizon"),
+            ((1, 2, -0.1, 1.0, 10.0), "1 outside the horizon"),
+            ((1, 9, 10.0, 1.0, 10.0), "1 with an object that was not screened"),
+        ],
+    )
+    def test_implausible_approach_blocks(
+        self, row: tuple[int, int, float, float, float], problem: str
+    ) -> None:
+        assert self.failed(self.good, row) == {"DQ-10": f"2 approaches; {problem}"}
+
+    def test_pair_listed_twice_blocks(self) -> None:
+        assert "1 listed twice" in self.failed(self.good, self.good)["DQ-11"]
+        assert "1 pairs in the wrong order" in self.failed((2, 1, 1.0, 1.0, 10.0))["DQ-11"]
+
+
+def test_breakdown_by_look_ahead_and_kind_of_pair() -> None:
+    metadata = satcat(
+        obj(1, "STARLINK-1"),
+        obj(2, "STARLINK-2"),
+        obj(3, "ONEWEB-1"),
+        obj(4, "FENGYUN 1C DEB", object_type="DEB"),
+    )
+    conjunctions = passes(
+        (1, 2, 1.0, 0.5, 7.0),
+        (1, 2, 11.9, 3.0, 7.0),
+        (1, 2, 12.1, 3.0, 7.0),
+        (1, 3, 1.0, 3.0, 7.0),
+        (3, 4, 71.0, 0.9, 7.0),
+        (4, 99, 1.0, 3.0, 7.0),  # 99 is not in SATCAT yet
+        (1, 2, 2.0, 0.1, 0.01),  # flying together
+    )
+
+    rows = conjunction_stats(conjunctions, metadata, Settings(START), "r").to_pylist()
+
+    assert {
+        (r["from_hour"], r["pair_kind"]): (r["passes"], r["passes_within_1km"]) for r in rows
+    } == {
+        (0, "Starlink / Starlink"): (2, 1),
+        (12, "Starlink / Starlink"): (1, 0),
+        (0, "other satellite / Starlink"): (1, 0),
+        (60, "other satellite / debris"): (1, 1),
+        (0, "debris / debris"): (1, 0),
+    }
