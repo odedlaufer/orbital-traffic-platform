@@ -49,6 +49,10 @@ def table_path(table: str, inputs: Inputs) -> str:
     return f"gold/{table}/catalog={inputs.gp_snapshot}/data.parquet"
 
 
+def screened_before(ref: lakefs.Reference, inputs: Inputs) -> bool:
+    return ref.object(table_path("screening_runs", inputs)).exists()
+
+
 # ---------------------------------------------------------------- checks
 
 
