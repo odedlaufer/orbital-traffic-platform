@@ -74,8 +74,12 @@ class Inputs:
     satcat: pa.Table
 
     @property
+    def taken_at(self) -> datetime:
+        return _snapshot_time(self.gp_snapshot)
+
+    @property
     def day(self) -> date:
-        return _snapshot_time(self.gp_snapshot).date()
+        return self.taken_at.date()
 
 
 @dataclass(frozen=True)

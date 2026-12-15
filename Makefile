@@ -110,6 +110,11 @@ pipeline: .env ## Ingest, then audit and publish that branch: make pipeline [SOU
 population: .env ## Population tables for the newest catalog snapshot (FR-AN1)
 	uv run --frozen python -m analytics.population
 
+.PHONY: screen
+
+screen: .env ## Screen the newest merged catalog for close approaches: [HOURS=72]
+	uv run --frozen python -m screening.run $(if $(HOURS),--hours $(HOURS),)
+
 .PHONY: report-data report report-preview report-publish
 
 QUARTO := uv run --frozen --group reports quarto
