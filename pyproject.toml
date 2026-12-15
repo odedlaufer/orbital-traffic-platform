@@ -15,6 +15,7 @@ dependencies = [
     "numpy>=2.5.5",
     "pyarrow>=26.0.1",
     "pydantic-settings>=2.16.3",
+    "ray>=2.61",
     "scipy>=1.18",
     "sgp4>=2.27",
 ]

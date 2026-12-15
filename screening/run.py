@@ -1,35 +1,30 @@
-"""Screen the newest merged catalog for close approaches and show the result (FR-SCR1 to SCR5).
+"""Screen the newest merged catalog for close approaches (FR-SCR1 to FR-SCR7).
 
 `python -m screening.run` reads one lakeFS commit, screens every object whose perigee is below
-2,000 km and prints what it found. It does not write anything yet.
+2,000 km on all cores, checks the result and merges it into main. With `--hours` it screens a
+shorter or longer window and only prints what it found.
+
+Exit codes: 0 done; 1 nothing to screen, or blocked by a check.
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
-import time
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import pyarrow as pa
 import pyarrow.compute as pc
 
 from analytics.population import AnalyticsError, Inputs, read_inputs
 from ingest.lake import LakeSettings, ensure_repository, make_client
-from screening.engine import Catalog, Counts, Screener, Settings
+from screening.engine import Settings
+from screening.parallel import Screening, screen
+from screening.publish import CO_ORBITING_KMS, Published, publish
 
 MAX_PERIGEE_KM = 2_000.0
-CO_ORBITING_KMS = 0.1  # docked or flying in formation, not passing by
+HORIZON_HOURS = 72.0
 SHOWN = 15
-
-
-@dataclass(frozen=True)
-class Screening:
-    conjunctions: pa.Table
-    counts: Counts
-    objects: int
-    seconds: float
 
 
 def select_objects(inputs: Inputs) -> pa.Table:
@@ -44,13 +39,6 @@ def select_objects(inputs: Inputs) -> pa.Table:
     return elements.filter(pc.and_(keep, pc.invert(decayed)))
 
 
-def screen(elements: pa.Table, settings: Settings) -> Screening:
-    started = time.perf_counter()
-    screener = Screener(Catalog.from_table(elements), settings)
-    conjunctions, counts = screener.screen(range(settings.steps))
-    return Screening(conjunctions, counts, elements.num_rows, time.perf_counter() - started)
-
-
 def print_screening(result: Screening, settings: Settings, inputs: Inputs) -> None:
     rows = result.conjunctions.sort_by("miss_km")
     passing = rows.filter(pc.greater(rows.column("rel_speed_kms"), pa.scalar(CO_ORBITING_KMS)))
@@ -59,7 +47,7 @@ def print_screening(result: Screening, settings: Settings, inputs: Inputs) -> No
     print(f"  catalog {inputs.gp_snapshot}, lakeFS commit {inputs.commit_id[:12]}")
     print(
         f"  {result.objects} objects, {counts.steps} steps of {settings.step_s:g} s, "
-        f"{result.seconds:.0f} s on one core"
+        f"{result.seconds:.0f} s on {result.workers} worker{'s' if result.workers > 1 else ''}"
     )
     print(
         f"  {counts.pairs} pairs searched, {counts.candidates} refined, "
@@ -89,9 +77,29 @@ def print_screening(result: Screening, settings: Settings, inputs: Inputs) -> No
         )
 
 
+def print_published(published: Published) -> None:
+    rows = published.stats.to_pylist()
+    kinds = sorted({r["pair_kind"] for r in rows})
+    passes = {(r["from_hour"], r["pair_kind"]): r["passes"] for r in rows}
+    close = {(r["from_hour"], r["pair_kind"]): r["passes_within_1km"] for r in rows}
+    hours = sorted({r["from_hour"] for r in rows})
+    print("  passes (within 1 km) per 12 hours of look-ahead:")
+    print(f"    {'':34s}" + "".join(f"{f'+{hour} h':>15s}" for hour in hours))
+    for kind in kinds:
+        cells = (f"{passes.get((h, kind), 0)} ({close.get((h, kind), 0)})" for h in hours)
+        print(f"    {kind:34s}" + "".join(f"{cell:>15s}" for cell in cells))
+    for check in published.report.results:
+        print(f"  {'ok  ' if check.passed else 'FAIL'} {check.check} {check.detail}")
+    if published.merge_commit is None:
+        print(f"  NOT MERGED: branch {published.run_id} is kept")
+    else:
+        print(f"  merged into main as {published.merge_commit}")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m screening.run", description=__doc__)
-    parser.add_argument("--hours", type=float, default=72.0, help="how far ahead (default: 72)")
+    parser.add_argument("--hours", type=float, help="other window than 72 h; prints only")
+    parser.add_argument("--workers", type=int, help="cores to use (default: all)")
     args = parser.parse_args(argv)
 
     lake = LakeSettings()
@@ -102,9 +110,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     except AnalyticsError as exc:
         print(exc, file=sys.stderr)
         return 1
-    settings = Settings(start=inputs.taken_at, hours=args.hours)
-    print_screening(screen(select_objects(inputs), settings), settings, inputs)
-    return 0
+    settings = Settings(start=inputs.taken_at, hours=args.hours or HORIZON_HOURS)
+    result = screen(select_objects(inputs), settings, args.workers)
+    print_screening(result, settings, inputs)
+    if args.hours:
+        print("  not published: --hours is for trying things out")
+        return 0
+    published = publish(repo, inputs, settings, result)
+    print_published(published)
+    return 0 if published.merge_commit else 1
 
 
 if __name__ == "__main__":

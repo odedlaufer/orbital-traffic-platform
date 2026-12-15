@@ -1,0 +1,43 @@
+# ADR-0010: Ray starts with the screening job, not as a service
+
+- **Status:** Accepted
+- **Date:** 2026-12-15
+- **Requirements:** FR-SCR3, FR-SCR7, BM-2, CH-4
+- **Amends:** ADR-0001 (`compute` profile with a Ray head)
+
+## Context
+
+ADR-0001 planned a Ray head as a Compose service. The first run on the real catalog (29,868
+objects, 72 hours) took 196 seconds on one core of the laptop, against a target of 30 minutes. A
+run is short and happens at most every two hours.
+
+## Decision
+
+The screening starts a local Ray instance, uses it and stops it.
+
+- The steps are cut into ranges of 240 (two hours); each range is one task. The catalog is put
+  into the object store once. Ray repeats a task whose worker dies; killing a worker in the middle
+  of a run gave the same result.
+- Results do not depend on the number of workers, which a test checks. `WORKERS=1` runs without
+  Ray.
+- Ray's packaging of the project folder for remote workers is turned off: workers run on the same
+  machine, and the folder holds `data/` and `.env`. Its telemetry is turned off too.
+
+| Version | |
+| --- | --- |
+| Ray | 2.61.0 |
+| NumPy | 2.5.5 |
+| SciPy | 1.18.1 |
+| python-sgp4 | 2.27 |
+
+## Alternatives considered
+
+| Option | Assessment |
+| --- | --- |
+| Ray head in Compose | Holds memory all day for a job of a few minutes, and limits the job to the cores and memory given to Docker. Rejected for now; needed only with more than one machine. |
+| `multiprocessing` | Enough for this job, but without retries of lost workers and without a path to more machines. Rejected. |
+
+## Consequences
+
+- There is no Ray dashboard between runs. `gold/screening_runs` keeps runtime, workers and counts
+  of every run (FR-SCR7) until `ops_runs` exists.
