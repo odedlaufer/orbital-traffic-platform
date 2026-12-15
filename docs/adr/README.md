@@ -15,3 +15,4 @@ File name: `NNNN-short-title.md`. Status: `Proposed`, `Accepted`, `Superseded by
 | [0009](0009-screening-method.md) | Screening method: 30 s steps, speed-sized search | Accepted |
 | [0010](0010-ray-in-process.md) | Ray starts with the screening job, not as a service | Accepted |
 | [0011](0011-passes-within-a-constellation.md) | Passes within a constellation are reported separately | Accepted |
+| [0012](0012-space-weather-stream.md) | Space weather stream: two small services, one message per row | Accepted |

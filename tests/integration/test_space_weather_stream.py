@@ -1,0 +1,162 @@
+"""Space weather through the real NATS and QuestDB, on a stream and tables of the test."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import nats
+import pytest
+
+from spaceweather.consumer import consume_batch, subscribe
+from spaceweather.status import current, health
+from spaceweather.store import SCHEMA, Store
+from spaceweather.stream import Channel, Message, ensure_stream, rejected_message, row_message, send
+from spaceweather.swpc import ALERTS, KP, MAG, PLASMA, Rejected
+from validate.events import NatsSettings
+
+pytestmark = pytest.mark.integration
+
+WAIT_S = 0.5
+NOW = datetime.now(UTC).replace(second=0, microsecond=0)
+
+
+@pytest.fixture
+def store() -> Iterator[Store]:
+    test_store = Store(table_prefix=f"test_{uuid.uuid4().hex[:8]}_")
+    test_store.create_tables()
+    yield test_store
+    for name in SCHEMA:
+        test_store.query(f"DROP TABLE {test_store.table(name)}")
+
+
+@pytest.fixture
+def channel() -> Iterator[Channel]:
+    name = f"test-{uuid.uuid4().hex[:8]}"
+    yield Channel(stream=name, prefix=name)
+
+    async def delete() -> None:
+        connection = await nats.connect(NatsSettings().url)
+        await connection.jetstream().delete_stream(name)
+        await connection.close()
+
+    asyncio.run(delete())
+
+
+def plasma(minutes_ago: int, speed: float | None, source: str = "SOLAR1") -> dict[str, Any]:
+    return {
+        "ts": (NOW - timedelta(minutes=minutes_ago)).isoformat(),
+        "source": source,
+        "speed": speed,
+        "density": 1.5,
+        "temperature": 1e5,
+        "active": source == "SOLAR1",
+        "quality": 0,
+    }
+
+
+def message(channel: Channel, row: dict[str, Any], version: int = 0) -> Message:
+    return row_message(channel, PLASMA, row, (NOW + timedelta(seconds=version)).isoformat())
+
+
+async def through(channel: Channel, store: Store, messages: list[Message]) -> tuple[int, int]:
+    """Send, then store everything; returns (new in the stream, stored)."""
+    connection = await nats.connect(NatsSettings().url)
+    js = connection.jetstream()
+    await ensure_stream(js, channel)
+    new = await send(js, channel, messages)
+    subscription = await subscribe(js, channel)
+    stored = 0
+    while stored < new and (batch := await consume_batch(subscription, channel, store, WAIT_S)):
+        stored += batch
+    await connection.close()
+    return new, stored
+
+
+def wait_for(store: Store, sql: str, expected: list[dict[str, Any]]) -> None:
+    """Writes become visible a moment after they are stored."""
+    for _ in range(50):
+        if (rows := store.query(sql)) == expected:
+            return
+        time.sleep(0.1)
+    assert rows == expected
+
+
+def test_correction_replaces_the_row(channel: Channel, store: Store) -> None:
+    sql = f"SELECT source, speed FROM {store.table('solar_wind_plasma')} ORDER BY source"
+    first = [message(channel, plasma(10, 400.0)), message(channel, plasma(10, 450.0, "ACE"))]
+
+    assert asyncio.run(through(channel, store, first)) == (2, 2)
+    wait_for(store, sql, [{"source": "ACE", "speed": 450.0}, {"source": "SOLAR1", "speed": 400.0}])
+    assert asyncio.run(through(channel, store, first)) == (0, 0), "known to the stream"
+
+    corrected = [message(channel, plasma(10, 410.5), version=1)]
+    assert asyncio.run(through(channel, store, corrected)) == (1, 1)
+    wait_for(store, sql, [{"source": "ACE", "speed": 450.0}, {"source": "SOLAR1", "speed": 410.5}])
+
+
+def test_rows_wait_in_nats_until_they_are_stored(
+    channel: Channel, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    table = store.table("solar_wind_plasma")
+
+    async def scenario() -> int:
+        connection = await nats.connect(NatsSettings().url)
+        js = connection.jetstream()
+        subscription = await subscribe(js, channel)
+        await send(js, channel, [message(channel, plasma(m, 400.0)) for m in range(5)])
+        with monkeypatch.context() as broken:
+            broken.setattr(store, "write", lambda _: (_ for _ in ()).throw(OSError("down")))
+            with pytest.raises(OSError, match="down"):
+                await consume_batch(subscription, channel, store, WAIT_S)
+            assert store.query(f"SELECT count() AS rows FROM {table}") == [{"rows": 0}]
+        stored = await consume_batch(subscription, channel, store, WAIT_S)
+        await connection.close()
+        return stored
+
+    assert asyncio.run(scenario()) == 5
+    wait_for(store, f"SELECT count() AS rows FROM {table}", [{"rows": 5}])
+
+
+def test_unreadable_message_does_not_stop_the_others(channel: Channel, store: Store) -> None:
+    broken = Message(f"{channel.prefix}.solar_wind.plasma", b"{}", "broken")
+    unknown = Message(f"{channel.prefix}.unknown", b"{}", "unknown")
+    good = message(channel, plasma(1, 400.0))
+
+    new, stored = asyncio.run(through(channel, store, [broken, unknown, good]))
+
+    assert (new, stored) == (3, 1)
+
+
+def test_status_of_all_products(channel: Channel, store: Store) -> None:
+    published_at = NOW.isoformat()
+    ago = {n: (NOW - timedelta(minutes=n)).isoformat() for n in (3, 60, 180)}
+    flags = {"active": True, "quality": 0}
+    field = {"ts": ago[3], "source": "SOLAR1", "bt": 3.9, "bx_gsm": 1.0, "by_gsm": 2.0} | flags
+    kp = {"ts": ago[180], "source": "SWPC", "kp": 5.33, "stations": 8}
+    alert = {"ts": ago[60], "source": "K04W", "message": 'Code\nWARNING: it\'s "windy", 100%'}
+    messages = [message(channel, plasma(n, 400.0)) for n in range(1500)]
+    messages += [
+        row_message(channel, MAG, field | {"bz_gsm": None}, published_at),
+        row_message(channel, KP, kp, published_at),
+        row_message(channel, ALERTS, alert, published_at),
+        rejected_message(channel, PLASMA, Rejected("speed 5", {})),
+    ]
+
+    new, stored = asyncio.run(through(channel, store, messages))
+    assert (new, stored) == (1504, 1503), "rejected rows stay in NATS"
+    wait_for(
+        store, f"SELECT count() AS rows FROM {store.table('solar_wind_plasma')}", [{"rows": 1500}]
+    )
+
+    lines = "\n".join(current(store, NOW) + health(store))
+    assert "solar wind   400 km/s, 1.5 protons/cm3, 100000 K (SOLAR1, 0 min ago)" in lines
+    assert "mag. field   3.9 nT, Bz ? nT (SOLAR1, 3 min ago)" in lines
+    assert "Kp           5.33, G1 storm" in lines
+    assert 'WARNING: it\'s "windy", 100%' in lines
+    assert "solar_wind_plasma  100.0% of 24 h (SOLAR1 100.0%)" in lines
+    assert "solar_wind_mag     0.0% of 24 h (no rows)" in lines

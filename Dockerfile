@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# Pipeline image: our modules (ingest, validate, analytics, screening) with their locked runtime
-# dependencies.
+# Pipeline image: our modules (ingest, validate, analytics, screening, spaceweather) with their
+# locked runtime dependencies.
 # Kestra runs one module per task, e.g. `ingest.run spacetrack` (ENTRYPOINT is `python -m`).
 FROM ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
 
@@ -22,6 +22,7 @@ COPY ingest ./ingest
 COPY validate ./validate
 COPY analytics ./analytics
 COPY screening ./screening
+COPY spaceweather ./spaceweather
 
 # Source state (rate limits, blocks) lives in /app/data, bind-mounted from the host's data/.
 # Ray keeps the token of its local cluster in the home folder.
