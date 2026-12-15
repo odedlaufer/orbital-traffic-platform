@@ -137,6 +137,7 @@ def run_row(result: Screening, settings: Settings, inputs: Inputs, run_id: str) 
                 "approaches": result.conjunctions.num_rows,
                 "workers": result.workers,
                 "seconds": result.seconds,
+                "worker_peak_mb": result.worker_peak_mb,
             }
         ]
     )

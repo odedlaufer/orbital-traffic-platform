@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 import os
+import resource
+import sys
 import time
 from dataclasses import dataclass
 
@@ -28,38 +30,59 @@ class Screening:
     objects: int
     workers: int
     seconds: float
+    worker_peak_mb: float = 0.0  # the largest worker; 1 worker: this process
 
 
-def screen_range(catalog: Catalog, settings: Settings, steps: range) -> tuple[pa.Table, Counts]:
-    return Screener(catalog, settings).screen(steps)
+@dataclass(frozen=True)
+class RangeResult:
+    conjunctions: pa.Table
+    counts: Counts
+    peak_mb: float
+
+
+def screen_range(catalog: Catalog, settings: Settings, steps: range) -> RangeResult:
+    conjunctions, counts = Screener(catalog, settings).screen(steps)
+    return RangeResult(conjunctions, counts, _peak_mb())
+
+
+def _peak_mb() -> float:
+    """Most memory this process has used; macOS reports bytes, Linux kilobytes."""
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak / (1e6 if sys.platform == "darwin" else 1e3)
 
 
 def split(steps: int, size: int = STEPS_PER_TASK) -> list[range]:
     return [range(first, min(first + size, steps)) for first in range(0, steps, size)]
 
 
-def screen(elements: pa.Table, settings: Settings, workers: int | None = None) -> Screening:
+def screen(
+    elements: pa.Table,
+    settings: Settings,
+    workers: int | None = None,
+    steps_per_task: int = STEPS_PER_TASK,
+) -> Screening:
     """Screen `elements` over the whole horizon on `workers` cores (default: all)."""
     workers = workers or os.cpu_count() or 1
     started = time.perf_counter()
     catalog = Catalog.from_table(elements)
-    ranges = split(settings.steps)
+    ranges = split(settings.steps, steps_per_task)
     if workers == 1:
         results = [screen_range(catalog, settings, steps) for steps in ranges]
     else:
         results = _with_ray(catalog, settings, ranges, workers)
     return Screening(
-        conjunctions=deduplicate(table for table, _ in results),
-        counts=sum((counts for _, counts in results), Counts()),
+        conjunctions=deduplicate(r.conjunctions for r in results),
+        counts=sum((r.counts for r in results), Counts()),
         objects=len(catalog),
         workers=workers,
         seconds=time.perf_counter() - started,
+        worker_peak_mb=max((r.peak_mb for r in results), default=0.0),
     )
 
 
 def _with_ray(
     catalog: Catalog, settings: Settings, ranges: list[range], workers: int
-) -> list[tuple[pa.Table, Counts]]:
+) -> list[RangeResult]:
     ray.init(
         num_cpus=workers,
         include_dashboard=False,
@@ -69,7 +92,7 @@ def _with_ray(
     try:
         shared = ray.put(catalog)
         task = ray.remote(num_cpus=1, max_retries=TASK_RETRIES)(screen_range)
-        results: list[tuple[pa.Table, Counts]] = ray.get(
+        results: list[RangeResult] = ray.get(
             [task.remote(shared, settings, steps) for steps in ranges]
         )
         return results

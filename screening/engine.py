@@ -152,6 +152,27 @@ class Catalog:
         return satellites
 
 
+def tree_pairs(position: Floats, velocity: Floats, half_step: float, limit: float) -> Ints:
+    """Pairs of rows near enough that they could come within `limit` in this half step."""
+    speed = np.sqrt(np.einsum("ij,ij->i", velocity, velocity))
+    fastest_pair = float(np.partition(speed, -2)[-2:].sum())
+    radius = limit + fastest_pair * half_step
+    pairs: Ints = cKDTree(position).query_pairs(radius, output_type="ndarray")
+    return pairs
+
+
+def straight_line(
+    distance: Floats, closing: Floats, half_step: float, limit: float
+) -> tuple[npt.NDArray[np.bool_], Floats]:
+    """Which pairs come within `limit` if they keep their velocity, and the time of it."""
+    speed_squared = np.maximum(np.einsum("ij,ij->i", closing, closing), 1e-12)
+    offset = np.clip(
+        -np.einsum("ij,ij->i", distance, closing) / speed_squared, -half_step, half_step
+    )
+    nearest = distance + closing * offset[:, None]
+    return np.einsum("ij,ij->i", nearest, nearest) < limit**2, offset
+
+
 class Screener:
     """Screens ranges of coarse steps for one catalog and one window."""
 
@@ -210,20 +231,14 @@ class Screener:
         if len(position) < 2:  # noqa: PLR2004 - a pair needs two objects
             empty = np.empty(0, dtype=np.int64)
             return empty, empty, np.empty(0), 0
-        speed = np.sqrt(np.einsum("ij,ij->i", velocity, velocity))
-        fastest_pair = float(np.partition(speed, -2)[-2:].sum())
-        radius = limit + fastest_pair * half_step
-
-        pairs = cKDTree(position).query_pairs(radius, output_type="ndarray")
+        pairs = tree_pairs(position, velocity, half_step, limit)
         first, second = pairs[:, 0], pairs[:, 1]
-        distance = position[second] - position[first]
-        closing = velocity[second] - velocity[first]
-        speed_squared = np.maximum(np.einsum("ij,ij->i", closing, closing), 1e-12)
-        offset = np.clip(
-            -np.einsum("ij,ij->i", distance, closing) / speed_squared, -half_step, half_step
+        close, offset = straight_line(
+            position[second] - position[first],
+            velocity[second] - velocity[first],
+            half_step,
+            limit,
         )
-        nearest = distance + closing * offset[:, None]
-        close = np.einsum("ij,ij->i", nearest, nearest) < limit**2
         return first[close], second[close], offset[close], len(pairs)
 
     def _refine(self, first: Ints, second: Ints, step_time: float, offset: Floats) -> Approaches:

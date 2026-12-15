@@ -115,6 +115,11 @@ population: .env ## Population tables for the newest catalog snapshot (FR-AN1)
 screen: .env ## Screen the newest catalog 72 h ahead and publish: [WORKERS=all] [HOURS=n prints only]
 	uv run --frozen python -m screening.run $(if $(HOURS),--hours $(HOURS),) $(if $(WORKERS),--workers $(WORKERS),)
 
+.PHONY: benchmark
+
+benchmark: .env ## Time the screening on the newest catalog, about 15 min: [ONLY=BM-1]
+	uv run --frozen python -m screening.benchmark $(if $(ONLY),--only $(ONLY),)
+
 .PHONY: report-data report report-preview report-publish
 
 QUARTO := uv run --frozen --group reports quarto
