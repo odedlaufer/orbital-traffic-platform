@@ -415,10 +415,10 @@ def validate_ingest_branch(
 
         results.extend(check_payload(group, current, previous))
         try:
-            current_ids = _catalog_numbers(current)
+            current_ids = catalog_numbers(current)
         except ValueError:
             continue  # unreadable payload, already failed DQ-01: nothing to compare
-        previous_ids = _catalog_numbers(previous) if previous is not None else None
+        previous_ids = catalog_numbers(previous) if previous is not None else None
         if previous_ids is not None:
             results.append(check_disappearances(group, current_ids, previous_ids))
         results.append(check_six_digit(group, current_ids, previous_ids, tolerance=COUNT_TOLERANCE))
@@ -517,7 +517,8 @@ def _history_responses(
         yield response, get_object(branch, path)
 
 
-def _catalog_numbers(payload: bytes) -> set[int]:
+def catalog_numbers(payload: bytes) -> set[int]:
+    """Catalog numbers in an OMM JSON download."""
     ids: set[int] = set()
     for record in load_omm_json(payload):
         try:

@@ -1,0 +1,32 @@
+id: analytics_daily
+namespace: orbits
+description: |
+  Population tables for the newest catalog and SATCAT, once a day after the SATCAT ingest (FR-AN1).
+  Runs in the pipeline image and contacts no source; a snapshot is analysed once.
+
+concurrency:
+  limit: 1
+  behavior: CANCEL
+
+tasks:
+  - id: run
+    type: io.kestra.plugin.scripts.shell.Commands
+    containerImage: otp-pipeline:dev
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      pullPolicy: NEVER
+      networkMode: orbital-traffic-platform_default
+      volumes:
+        - "{{ envs.otp_home }}/data:/app/data"
+        - "{{ envs.otp_home }}/.env:/app/.env:ro"
+    env:
+      LAKEFS_ENDPOINT: http://lakefs:8000
+      NATS_URL: nats://nats:4222
+    commands:
+      - cd /app && python -m analytics.population
+
+triggers:
+  - id: daily
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "41 12 * * *"
+    timezone: UTC
