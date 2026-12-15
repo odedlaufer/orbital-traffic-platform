@@ -1300,6 +1300,7 @@ dependencies = [
     { name = "numpy" },
     { name = "pyarrow" },
     { name = "pydantic-settings" },
+    { name = "questdb" },
     { name = "ray" },
     { name = "scipy" },
     { name = "sgp4" },
@@ -1336,6 +1337,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "pydantic-settings", specifier = ">=2.16.3" },
+    { name = "questdb", specifier = ">=6.1" },
     { name = "ray", specifier = ">=2.61" },
     { name = "scipy", specifier = ">=1.18" },
     { name = "sgp4", specifier = ">=2.27" },
@@ -1774,6 +1776,25 @@ dependencies = [
     { name = "wheel" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/c7/77/71ab053f0d7876494d1ce093bec75c197c4d1a8aea61f018f59613cd14b7/quarto_cli-1.11.9.tar.gz", hash = "sha256:fedab81b0ace7450560db64d1773e0584951f34f192ecf384fa70f54eafe9ed9", size = 4784, upload-time = "2026-11-02T11:41:52.287Z" }
+
+[[package]]
+name = "questdb"
+version = "6.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f3/7f/f58bfa3e49c9caef86859d8dfd31abdfcce93d20bcaeb6be9ca83c2d9bb1/questdb-6.1.0.tar.gz", hash = "sha256:870e0af067aaf176777f45c20e892f3b5face7dcdc911f407b94214182d9ca43", size = 7265944, upload-time = "2026-11-13T08:34:05.481Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9d/dc/601f8b90f94f5e5015a3decc702de22acd785df54720d25a24ea89860e76/questdb-6.1.0-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:c75de885c9a5643d72435ba393330a76905c530cd5152ccad65f347a278fc5bd", size = 11047016, upload-time = "2026-11-13T08:09:27.323Z" },
+    { url = "https://files.pythonhosted.org/packages/04/1a/e14cffdae518620b23023965224b95509f46ccd75596042b7a8553ed9b7b/questdb-6.1.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:19ed001402e5c1d1a951c9570d2cd059572d9234015259b27698f5f8394d864e", size = 10450093, upload-time = "2026-11-13T08:09:57.399Z" },
+    { url = "https://files.pythonhosted.org/packages/eb/f6/237ec19c6463bb17041c88f5d9729e48bc033d0cc0b812191940c53380bc/questdb-6.1.0-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:9720a9dc9834e438b114c23343943ec0117a56307c0c308be59fa38bd2825c9c", size = 20022263, upload-time = "2026-11-13T08:11:01.131Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/b1/073e7b1ffd6b36963ffb590916cab2d4763b6d9454b628dba62ede3eea97/questdb-6.1.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:4353db7de110e11a04fea5db6292a33385620af2306564da2e8ca7ecef322d13", size = 20878844, upload-time = "2026-11-13T08:11:57.861Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/80/d0cb10b9f8c9959271d5c30ab96c35a2fce2066747a153dc76d639d78e31/questdb-6.1.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:e239f1e625dc0e5b6293284e2bca6c29c2d49c9ba18813d2e9816cde47201ff5", size = 19883008, upload-time = "2026-11-13T08:12:58.705Z" },
+    { url = "https://files.pythonhosted.org/packages/c7/2d/7855d7c43fc2974cc65d2f8a38408f7ef3e9fe967983b4923dbe702c2920/questdb-6.1.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:c813f28b76f395a53f43bfff86a97ba1fedb0673fbca3da38527fad34227ebf2", size = 20745778, upload-time = "2026-11-13T08:13:51.755Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/94/ffc6fa3ad4fc1b73ed127eb78809109b40a2c6a5e726997d39885be6463d/questdb-6.1.0-cp312-cp312-win32.whl", hash = "sha256:adb463a00e41f2e3cc772ebab057357b456054f07e5d36fc437ae3d4b0f7a2ea", size = 7040185, upload-time = "2026-11-13T08:14:11.48Z" },
+    { url = "https://files.pythonhosted.org/packages/27/05/90f3a05f6a02a5ce9527e405ad2100faf3aaa549c89934d18d212b4a56ac/questdb-6.1.0-cp312-cp312-win_amd64.whl", hash = "sha256:7cf3db34cb5646c04d2c969bcb436f3edf72ae862c3970834172d46660ec7bfe", size = 7473181, upload-time = "2026-11-13T08:14:30.237Z" },
+]
 
 [[package]]
 name = "ray"

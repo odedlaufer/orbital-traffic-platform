@@ -15,6 +15,7 @@ dependencies = [
     "numpy>=2.5.5",
     "pyarrow>=26.0.1",
     "pydantic-settings>=2.16.3",
+    "questdb>=6.1",
     "ray>=2.61",
     "scipy>=1.18",
     "sgp4>=2.27",
@@ -78,7 +79,7 @@ max-args = 6  # ingest entry points take keyword-only collaborators (client, rep
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["ingest", "validate", "analytics", "screening", "tests"]
+packages = ["ingest", "validate", "analytics", "screening", "spaceweather", "tests"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]

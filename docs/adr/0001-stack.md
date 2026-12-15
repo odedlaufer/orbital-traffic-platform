@@ -80,6 +80,7 @@ Container images are pinned by tag and digest in `docker-compose.yml`; Python pa
 | lakeFS Python SDK | lakefs 0.17 / lakefs-sdk 1.88 | Phase 0 |
 | PyArrow | 26.0 | Phase 0 |
 | Ray, NumPy, SciPy, python-sgp4 | recorded in ADR-0010 | Phase 3 |
+| QuestDB | recorded in ADR-0012 | Phase 4 |
 
 ## Consequences
 

@@ -37,6 +37,7 @@ flowchart LR
     M -- catalog.merged on NATS --> R[screening<br>Ray, k-d tree, SGP4]
     R --> S
     M --> P[population analytics<br>DuckDB] --> Q[report<br>Quarto]
+    SW[NOAA SWPC<br>solar wind, Kp, alerts, every minute] --> N[NATS] --> DB[QuestDB]
 ```
 
 1. **Ingest.** Kestra downloads the catalog within the limits of the sources and writes it to its own
@@ -47,6 +48,9 @@ flowchart LR
    finds pairs that could meet, and SGP4 gives the exact moment and distance of each closest approach.
    The result is checked and merged the same way.
 4. **Analyse.** DuckDB models describe who and what is in orbit; the report is built from them.
+5. **Watch space weather.** Two small services bring solar wind, geomagnetic activity and alerts into
+   QuestDB every minute. Rows wait in NATS while the database is down, and corrections replace the
+   earlier value.
 
 How the screening was tested: constructed encounters with a known time and distance, a second-by-second
 search of 30 minutes of a made-up catalog that found the same 3,986 approaches, SGP4 positions compared
@@ -60,7 +64,8 @@ with Skyfield, and a worker killed in the middle of a run without changing the r
 | Two years of orbit history for 463 objects | Done |
 | Population analytics and report | Done |
 | Conjunction screening and benchmarks | Done, runs after every new catalog |
-| Space weather, manoeuvres and orbital decay | Next |
+| Live space weather | Done, runs every minute |
+| Space weather history, manoeuvres and orbital decay | Next |
 | Validation against CelesTrak SOCRATES | Planned |
 | API and 3D globe | Planned |
 
@@ -81,6 +86,7 @@ make up                         # start the platform
 make pipeline SOURCE=satcat     # object names, types and owners
 make pipeline                   # the catalog: ingest, check, merge
 make screen                     # close approaches for the next 72 hours
+make space-weather              # current solar wind, Kp and alerts
 make report-preview             # population report in the browser
 ```
 
@@ -96,7 +102,8 @@ all commands, `make check` runs the linters, strict type checks and unit tests.
 
 ## Data use
 
-Orbital data from [CelesTrak](https://celestrak.org) and [Space-Track.org](https://www.space-track.org).
+Orbital data from [CelesTrak](https://celestrak.org) and [Space-Track.org](https://www.space-track.org),
+space weather from [NOAA SWPC](https://www.swpc.noaa.gov).
 Raw Space-Track element sets are never redistributed; only derived results are published.
 
 ## License

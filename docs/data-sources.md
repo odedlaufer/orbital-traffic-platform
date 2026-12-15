@@ -99,6 +99,11 @@ fields and rename plasma fields (`density` → `proton_density`, `speed` → `pr
 `temperature` → `proton_temperature`). Kp and several other products switched from a header-row
 array layout to JSON objects with unquoted numbers on or about 2026-03-31.
 
+**Spacecraft (checked 2026-12-15).** The solar wind files hold SOLAR-1, ACE and IMAP. SOLAR-1 is
+SWPC's primary source since 2026-06-30, with ACE as the backup; DSCOVR data is no longer processed.
+Times are UTC without saying so, and those of IMAP do not fall on the full minute. The files are 3 MB
+and 1.7 MB, so the poller asks for compressed ones and only if they changed.
+
 **Rate.** One request per product per minute (PRD §4).
 
 **Licence.** NOAA data is open; we must not imply NOAA endorsement, and modified data must not
@@ -126,5 +131,6 @@ analytical, not operational.
 - CelesTrak GP data formats and queries: https://celestrak.org/NORAD/documentation/gp-data-formats.php
 - Space-Track API use guidelines and user agreement: https://www.space-track.org/documentation
 - SWPC data access: https://www.spaceweather.gov/content/data-access
+- SWPC solar wind data and display changes: https://swpc-drupal.woc.noaa.gov/news/solar-wind-data-and-display-changes
 - SWPC format change notice SCN 26-21: https://www.weather.gov/media/notification/pdf_2026/scn26-21_Data_Format_Changes_Impacting_SWPC_Products.pdf
 - NOAA open data licence (NODD): https://registry.opendata.aws/noaa-space-weather
