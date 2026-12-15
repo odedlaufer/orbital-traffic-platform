@@ -61,15 +61,15 @@ violations can lead to permanent suspension.
 
 | Class | Allowed frequency | How we use it |
 | --- | --- | --- |
-| `gp_history` | once per lifetime of the data | FR-CAT7 backfill: download each object/time range once, store it, never request it again |
+| `gp_history` | once per lifetime of the data | FR-CAT7 backfill of a frozen 463-object sample (ADR-0007): each object/time range once, stored before the next query, never requested again |
 | `gp` | once per hour, at a random minute (not :00 or :59) | Catalog source (ADR-0006): full catalog every 2 h with `decay_date/null-val/epoch/>now-10` |
 | `satcat` | once per day, after 17:00 UTC | Optional cross-check of CelesTrak SATCAT |
 | `decay` | once per day | Optional, for reentry confirmation |
 
 **Query patterns.** Combine object IDs into one comma-separated list instead of one query per
 object. Filter to new or propagable data (`decay_date/null-val`, epoch windows). For very large
-history pulls Space-Track offers yearly bundles, but those are TLE files and are not used here
-(ADR-002, OMM only).
+history pulls Space-Track points to yearly bundles, but those are TLE files and are not used here
+(ADR-002, OMM only); the API backfill is kept small instead (ADR-0007).
 
 **Redistribution.** Space-Track grants blanket approval to redistribute basic SSA data with
 citation, but its user agreement also forbids passing on data or derived analysis without
@@ -78,7 +78,8 @@ only derived aggregates and conjunction results are published, with citation (AD
 
 **What this means for our code.**
 - A client-side limiter that stays under both global windows.
-- The backfill is resumable and records what has been downloaded, so no range is requested twice.
+- The backfill sends one query per minute, is resumable, and derives what to request from what is
+  already on disk, so no range is downloaded twice.
 - Batched ID lists per request.
 
 ## NOAA SWPC
