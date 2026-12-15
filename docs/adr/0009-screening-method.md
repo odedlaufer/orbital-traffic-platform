@@ -51,7 +51,7 @@ the straight-line assumption and a fifth of the pairs in memory.
 
 | Option | Assessment |
 | --- | --- |
-| Shell pre-filter (FR-SCR2) | Halves the pairs after the tree search, but the straight-line filter costs about as much and removes far more. It also needs its own margin for short-period variations. Not used; BM-1 still measures it. |
+| Shell pre-filter (FR-SCR2) | Halves the pairs after the tree search, but the straight-line filter costs about as much and removes far more. It also needs its own margin for short-period variations. Not used; BM-1 confirms it: 143 s with the filter, 149 s without, on the real catalog. |
 | 60 s step | Same speed, larger error and more memory. Rejected. |
 | Skip the straight-line filter | Every pair from the tree would need SGP4 refinement, hundreds of millions per run. Rejected. |
 
