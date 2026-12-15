@@ -220,9 +220,9 @@ class TestDownload:
         [body] = [p for p in store.root.rglob("*.json") if not p.name.endswith(".meta.json")]
         assert body.relative_to(store.root) == Path("2024-12-01_2025-06-01/20261215T083000Z.json")
         assert json.loads(body.read_bytes()) == [{"NORAD_CAT_ID": "1"}, {"NORAD_CAT_ID": "2"}]
-        [meta] = store.downloads()
-        assert (meta["norad_ids"], meta["rows"]) == ([1, 2], 2)
-        assert meta["url"] == "https://st.test" + plan(objects(2), HistoryStore(tmp_path))[0].path
+        [file] = store.files()
+        assert (file.path, file.norad_ids, file.rows) == (body, (1, 2), 2)
+        assert file.url == "https://st.test" + plan(objects(2), HistoryStore(tmp_path))[0].path
 
     def test_interrupted_run_continues_without_repeating(self, tmp_path: Path) -> None:
         sent: list[str] = []
@@ -240,7 +240,7 @@ class TestDownload:
             download(plan(objects(60), store), client, store)
         assert fake.paths[-1] == "/ajaxauth/logout"
         assert state.get(HISTORY_SUBJECT).blocked_reason is None
-        assert len(store.downloads()) == 2
+        assert len(store.files()) == 2
 
         download(plan(objects(60), store), client, store)
         assert plan(objects(60), store) == []
@@ -266,7 +266,7 @@ class TestDownload:
         with pytest.raises(TransientError, match=message):
             download(plan(objects(2), store), client, store)
 
-        assert store.downloads() == []
+        assert store.files() == []
         assert state.get(HISTORY_SUBJECT).blocked_reason is None
 
     def test_refusal_blocks_until_a_human_unblocks(self, tmp_path: Path) -> None:

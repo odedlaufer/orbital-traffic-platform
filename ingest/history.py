@@ -10,7 +10,8 @@ Space-Track allows each object's history to be downloaded once, ever. So:
   `data/history/{start}_{end}/{snapshot_id}.json`, with a `.meta.json` sidecar, before the next
   query is sent. The first error stops the run; running it again continues where it stopped.
 
-`data/history/` is the only copy until the files are in lakeFS: never delete it.
+`make pipeline SOURCE=history` then loads the files into lakeFS (`ingest.history_lake`). Until
+they are merged there, `data/history/` is the only copy: never delete it.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import sys
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from itertools import batched, pairwise
 from pathlib import Path
 
@@ -79,6 +80,21 @@ class SampleObject:
     norad_id: int
     cohort: str
     object_name: str
+
+
+@dataclass(frozen=True)
+class HistoryFile:
+    """One downloaded response on disk and the query it answers."""
+
+    path: Path
+    norad_ids: tuple[int, ...]
+    start: date
+    end: date
+    url: str
+    fetched_at: datetime
+    rows: int
+    size_bytes: int
+    sha256: str
 
 
 # ---------------------------------------------------------------- sample
@@ -186,17 +202,29 @@ class HistoryStore:
         atomic_write(body_path.with_suffix(".meta.json"), json.dumps(meta, indent=2).encode())
         return body_path
 
-    def downloads(self) -> list[dict[str, object]]:
-        return [json.loads(p.read_text()) for p in sorted(self.root.glob("*/*.meta.json"))]
+    def files(self) -> list[HistoryFile]:
+        """Every complete download, oldest range first."""
+        files: list[HistoryFile] = []
+        for sidecar in sorted(self.root.glob("*/*.meta.json")):
+            meta = json.loads(sidecar.read_text())
+            files.append(
+                HistoryFile(
+                    path=sidecar.with_name(sidecar.name.replace(".meta.json", ".json")),
+                    norad_ids=tuple(int(i) for i in meta["norad_ids"]),
+                    start=date.fromisoformat(meta["start"]),
+                    end=date.fromisoformat(meta["end"]),
+                    url=meta["url"],
+                    fetched_at=datetime.fromisoformat(meta["fetched_at"]),
+                    rows=meta["rows"],
+                    size_bytes=meta["size_bytes"],
+                    sha256=meta["sha256"],
+                )
+            )
+        return files
 
     def covered(self, start: date, end: date) -> set[int]:
         """Objects whose history in this range is already on disk."""
-        folder = self.root / f"{start}_{end}"
-        return {
-            int(norad_id)
-            for path in folder.glob("*.meta.json")
-            for norad_id in json.loads(path.read_text())["norad_ids"]
-        }
+        return {i for f in self.files() if (f.start, f.end) == (start, end) for i in f.norad_ids}
 
 
 def plan(sample: Sequence[SampleObject], store: HistoryStore) -> list[HistoryQuery]:
@@ -273,10 +301,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     queries = plan(sample, store)
     if args.command == "plan":
         _print_cohorts(sample)
-        done = store.downloads()
+        done = store.files()
         print(
-            f"downloaded: {len(done)} queries, {sum(int(str(d['rows'])) for d in done)} "
-            f"element sets, {sum(int(str(d['size_bytes'])) for d in done) / 1e6:.0f} MB"
+            f"downloaded: {len(done)} queries, {sum(f.rows for f in done)} element sets, "
+            f"{sum(f.size_bytes for f in done) / 1e6:.0f} MB"
         )
         print(f"left: {len(queries)} queries")
         return 0

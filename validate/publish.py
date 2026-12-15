@@ -11,10 +11,10 @@
 4. **Publish**: if no blocking check failed, the branch is merged into main with the run id and
    check summary in the merge commit's message and metadata. Otherwise, or if main changed in a
    conflicting way, the branch is kept unmerged for inspection.
-5. **Announce**: after a merge that changed GP elements, `notify` receives a `catalog.merged`
-   event with the merge commit (the CLI sends it to NATS JetStream). SATCAT-only merges announce
-   nothing. A failed announcement does not undo the merge; it is reported so the event can be
-   re-emitted.
+5. **Announce**: after a merge that changed the live GP elements, `notify` receives a
+   `catalog.merged` event with the merge commit (the CLI sends it to NATS JetStream). SATCAT and
+   history merges announce nothing. A failed announcement does not undo the merge; it is reported
+   so the event can be re-emitted.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ import lakefs
 import pyarrow as pa
 from lakefs.exceptions import ConflictException
 
+from ingest.history_lake import SILVER_HISTORY_PREFIX
 from ingest.lake import LakeSettings, ensure_repository, get_object, make_client, put_object
 from ingest.omm import SCHEMA
 from ingest.silver import PARQUET, SILVER_GP_PREFIX, from_parquet, to_parquet
@@ -46,6 +47,7 @@ from validate.physics import REJECTED_SCHEMA, validate_physics
 REPORT_PREFIX = "_reports/validation"
 PHYSICS_QUARANTINE_PREFIX = "silver/gp_quarantine/physics"
 FLAG_COLUMNS = ("reentering", "stale", "future_epoch", "bstar_out_of_range")
+HISTORY_FLAG_COLUMNS = ("reentering", "bstar_out_of_range")  # age means nothing for history
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,10 @@ class PhysicsApplied:
     rejected: int
     quarantine_path: str | None
     flags: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def touches_live_catalog(self) -> bool:
+        return any(path.startswith(f"{SILVER_GP_PREFIX}/") for path in self.partitions)
 
 
 @dataclass(frozen=True)
@@ -80,7 +86,8 @@ def apply_physics(
     """Re-check touched silver partitions; move physically impossible rows to quarantine."""
     paths = [
         p
-        for p in changed_objects(main, branch, f"{SILVER_GP_PREFIX}/")
+        for prefix in (SILVER_GP_PREFIX, SILVER_HISTORY_PREFIX)
+        for p in changed_objects(main, branch, f"{prefix}/")
         if p.endswith("/data.parquet")
     ]
     rejected_tables: list[pa.Table] = []
@@ -90,7 +97,8 @@ def apply_physics(
         table = from_parquet(get_object(branch, path), SCHEMA)
         rows_checked += table.num_rows
         result = validate_physics(table, now)
-        for flag in FLAG_COLUMNS:
+        history = path.startswith(f"{SILVER_HISTORY_PREFIX}/")
+        for flag in HISTORY_FLAG_COLUMNS if history else FLAG_COLUMNS:
             flags[flag] += sum(1 for value in result.valid.column(flag).to_pylist() if value)
         if result.rejected.num_rows:
             rejected_tables.append(result.rejected)
@@ -182,7 +190,7 @@ def audit_and_publish(
             merged=False,
             blocked_reason=f"merge conflict with {default_branch}; re-run the ingest ({exc})",
         )
-    # Only element changes affect screening; a SATCAT-only merge announces nothing.
+    # Only changes to the live catalog affect screening; SATCAT and history announce nothing.
     event = (
         CatalogMerged(
             run_id=branch_id,
@@ -193,7 +201,7 @@ def audit_and_publish(
             checks=report.summary(),
             report=path,
         )
-        if physics.partitions
+        if physics.touches_live_catalog
         else None
     )
     event_error: str | None = None
@@ -247,7 +255,7 @@ def print_publish(result: PublishResult) -> int:
     if result.event is not None:
         print(f"  announced catalog.merged for {branch_id}")
     else:
-        print("  no catalog.merged: no element changes")
+        print("  no catalog.merged: the live catalog did not change")
     return 0
 
 
