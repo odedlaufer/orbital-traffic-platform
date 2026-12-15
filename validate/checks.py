@@ -12,10 +12,11 @@ with a lakeFS diff, so validation can run as its own task, independent of the in
                   null, (norad_id, epoch) unique, catalog number int64 and positive |
 | DQ-08 | warn  | objects present in the previous snapshot but missing now are listed (SATCAT
                   will explain decays once it is ingested) |
-| DQ-09 | block | the group's count of 6-digit catalog numbers does not drop |
+| DQ-09 | block | the group's count of 6-digit catalog numbers does not drop by more than 5%; a
+                  smaller drop only warns and lists the missing objects (new objects re-enter) |
 
-The ±5% and "never drop" rules assume groups that cover a stable slice of the catalog (e.g.
-`active`, debris groups); rolling groups such as `last-30-days` naturally shed objects.
+The 5% rules assume groups that cover a stable slice of the catalog (e.g. `active`, debris
+groups); rolling groups such as `last-30-days` naturally shed objects.
 
 SATCAT branches get the same IDs applied to the satellite catalog: DQ-01 (readable CSV; the
 catalog never shrinks, since decayed objects stay in it), DQ-02 (Great Expectations: `norad_id`
@@ -183,21 +184,27 @@ def check_payload(group: str, current: bytes, previous: bytes | None) -> list[Ch
 def check_disappearances(group: str, current_ids: set[int], previous_ids: set[int]) -> CheckResult:
     """DQ-08: objects that were in the previous snapshot but are not in this one."""
     missing = sorted(previous_ids - current_ids)
-    listed = ", ".join(str(i) for i in missing[:MAX_LISTED_IDS])
-    more = f" (+{len(missing) - MAX_LISTED_IDS} more)" if len(missing) > MAX_LISTED_IDS else ""
     return _result(
         "DQ-08",
         Severity.WARN,
         not missing,
         group,
-        f"{len(missing)} objects disappeared" + (f": {listed}{more}" if missing else ""),
+        f"{len(missing)} objects disappeared" + (f": {_listed(missing)}" if missing else ""),
         missing=len(missing),
     )
 
 
-def check_six_digit(group: str, current: int, previous: int | None) -> CheckResult:
-    """DQ-09: the 6-digit catalog-number count must not drop."""
-    if previous is None:
+def check_six_digit(
+    group: str, current_ids: set[int], previous_ids: set[int] | None, *, tolerance: float = 0.0
+) -> CheckResult:
+    """DQ-09: the 6-digit catalog-number count must not drop by more than `tolerance`.
+
+    A pipeline that loses 6-digit support loses them all at once, so that blocks. A drop within
+    the tolerance is a warning listing the missing objects: they re-entered, or their elements
+    left the query's epoch window.
+    """
+    current = _six_digit(current_ids)
+    if previous_ids is None:
         return _result(
             "DQ-09",
             Severity.BLOCK,
@@ -206,12 +213,16 @@ def check_six_digit(group: str, current: int, previous: int | None) -> CheckResu
             f"{current} six-digit objects; no previous snapshot",
             six_digit=current,
         )
+    previous = _six_digit(previous_ids)
+    lost = previous - current
+    missing = sorted(i for i in previous_ids - current_ids if i >= SIX_DIGIT_THRESHOLD)
     return _result(
         "DQ-09",
-        Severity.BLOCK,
-        current >= previous,
+        Severity.WARN if 0 < lost <= previous * tolerance else Severity.BLOCK,
+        lost <= 0,
         group,
-        f"{current} six-digit objects vs {previous} previously",
+        f"{current} six-digit objects vs {previous} previously"
+        + (f"; missing: {_listed(missing)}" if lost > 0 else ""),
         six_digit=current,
         previous_six_digit=previous,
     )
@@ -263,7 +274,7 @@ def check_satcat_payload(current: bytes, previous: bytes | None) -> list[CheckRe
                 f"{len(current_ids)} objects; no previous catalog on main",
                 rows=len(current_ids),
             ),
-            check_six_digit("satcat", _six_digit(current_ids), None),
+            check_six_digit("satcat", current_ids, None),
         ]
     previous_ids = _satcat_ids(previous)
     return [
@@ -277,7 +288,7 @@ def check_satcat_payload(current: bytes, previous: bytes | None) -> list[CheckRe
             rows=len(current_ids),
             previous_rows=len(previous_ids),
         ),
-        check_six_digit("satcat", _six_digit(current_ids), _six_digit(previous_ids)),
+        check_six_digit("satcat", current_ids, previous_ids),
     ]
 
 
@@ -348,13 +359,7 @@ def validate_ingest_branch(
         previous_ids = _catalog_numbers(previous) if previous is not None else None
         if previous_ids is not None:
             results.append(check_disappearances(group, current_ids, previous_ids))
-        results.append(
-            check_six_digit(
-                group,
-                _six_digit(current_ids),
-                _six_digit(previous_ids) if previous_ids is not None else None,
-            )
-        )
+        results.append(check_six_digit(group, current_ids, previous_ids, tolerance=COUNT_TOLERANCE))
 
     gp_bronze = bool(changed_objects(main, branch, f"{BRONZE_GP_PREFIX}/"))
     silver_paths = [
@@ -439,6 +444,11 @@ def _satcat_ids(payload: bytes) -> set[int]:
     """Catalog numbers in a SATCAT CSV (parsed rows only; rejected rows are quarantined)."""
     table = parse_satcat_csv(payload, snapshot_ts=datetime.now(UTC)).table
     return {int(i) for i in table.column("norad_id").to_pylist() if i is not None}
+
+
+def _listed(ids: list[int]) -> str:
+    more = f" (+{len(ids) - MAX_LISTED_IDS} more)" if len(ids) > MAX_LISTED_IDS else ""
+    return ", ".join(str(i) for i in ids[:MAX_LISTED_IDS]) + more
 
 
 def _six_digit(ids: set[int]) -> int:

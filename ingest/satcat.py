@@ -94,17 +94,21 @@ class SatcatRecord(BaseModel):
 
 
 def parse_satcat_csv(payload: bytes, *, snapshot_ts: datetime) -> ParseResult:
-    """Parse a SATCAT CSV download; header must contain the required columns."""
+    """Parse a SATCAT CSV download; raises ValueError if the payload is not a SATCAT CSV."""
     if snapshot_ts.tzinfo is None:
         raise ValueError("snapshot_ts must be timezone-aware")
     reader = csv.DictReader(io.StringIO(payload.decode("utf-8-sig")))
-    missing = [c for c in REQUIRED_COLUMNS if c not in (reader.fieldnames or [])]
+    try:
+        missing = [c for c in REQUIRED_COLUMNS if c not in (reader.fieldnames or [])]
+        raw_rows = list(reader)
+    except csv.Error as exc:
+        raise ValueError(f"not a SATCAT CSV: {exc}") from exc
     if missing:
         raise ValueError(f"not a SATCAT CSV: missing columns {missing}")
 
     rows: list[dict[str, Any]] = []
     rejected: list[Rejected] = []
-    for index, raw in enumerate(reader):
+    for index, raw in enumerate(raw_rows):
         try:
             record = SatcatRecord.model_validate(raw)
         except ValidationError as exc:
@@ -123,7 +127,7 @@ def is_active(ops_status_code: str | None) -> bool:
 
 @dataclass(frozen=True)
 class SatcatWrite:
-    path: str
+    path: str | None  # None: unreadable payload, silver left as it was
     rows: int
     previous_rows: int
     rejected: int
@@ -134,36 +138,52 @@ def write_satcat(branch: lakefs.Branch, fetched: Fetched) -> SatcatWrite:
     """Replace silver SATCAT with this download (lakeFS keeps every earlier version).
 
     Rows that fail parsing go to `silver/satcat_quarantine/{snapshot_id}.parquet` with the raw
-    CSV row as JSON.
+    CSV row as JSON. A payload that is not a SATCAT CSV at all (an HTML error page) is quarantined
+    as a whole and leaves silver unchanged; DQ-01 then blocks the merge.
     """
-    result = parse_satcat_csv(fetched.body, snapshot_ts=fetched.fetched_at)
     previous = (
         from_parquet(get_object(branch, SILVER_SATCAT_PATH), SATCAT_SCHEMA).num_rows
         if branch.object(SILVER_SATCAT_PATH).exists()
         else 0
     )
+    try:
+        result = parse_satcat_csv(fetched.body, snapshot_ts=fetched.fetched_at)
+    except ValueError as exc:
+        rejected = [Rejected(index=-1, norad_id=None, reason=f"payload: {exc}")]
+        path = _write_quarantine(branch, fetched, rejected, raw_rows=[])
+        return SatcatWrite(None, 0, previous, len(rejected), path)
     put_object(branch, SILVER_SATCAT_PATH, to_parquet(result.table), PARQUET)
 
     quarantine: str | None = None
     if result.rejected:
         raw_rows = list(csv.DictReader(io.StringIO(fetched.body.decode("utf-8-sig"))))
-        quarantine = f"{SATCAT_QUARANTINE_PREFIX}/{snapshot_id(fetched.fetched_at)}.parquet"
-        table = pa.Table.from_pylist(
-            [
-                {
-                    "group": fetched.group,
-                    "snapshot_ts": fetched.fetched_at,
-                    "stage": "parse",
-                    "record_index": r.index,
-                    "norad_id": None if r.norad_id is None else str(r.norad_id),
-                    "reason": r.reason,
-                    "raw": json.dumps(raw_rows[r.index]),
-                }
-                for r in result.rejected
-            ],
-            schema=QUARANTINE_SCHEMA,
-        )
-        put_object(branch, quarantine, to_parquet(table), PARQUET)
+        quarantine = _write_quarantine(branch, fetched, result.rejected, raw_rows)
     return SatcatWrite(
         SILVER_SATCAT_PATH, result.table.num_rows, previous, len(result.rejected), quarantine
     )
+
+
+def _write_quarantine(
+    branch: lakefs.Branch,
+    fetched: Fetched,
+    rejected: list[Rejected],
+    raw_rows: list[dict[str, Any]],
+) -> str:
+    path = f"{SATCAT_QUARANTINE_PREFIX}/{snapshot_id(fetched.fetched_at)}.parquet"
+    table = pa.Table.from_pylist(
+        [
+            {
+                "group": fetched.group,
+                "snapshot_ts": fetched.fetched_at,
+                "stage": "parse",
+                "record_index": r.index,
+                "norad_id": None if r.norad_id is None else str(r.norad_id),
+                "reason": r.reason,
+                "raw": json.dumps(raw_rows[r.index]) if r.index >= 0 else None,
+            }
+            for r in rejected
+        ],
+        schema=QUARANTINE_SCHEMA,
+    )
+    put_object(branch, path, to_parquet(table), PARQUET)
+    return path

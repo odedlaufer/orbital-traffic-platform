@@ -28,6 +28,10 @@ def payload(count: int, start: int = 100_000) -> bytes:
     return json.dumps([omm_record(NORAD_CAT_ID=start + i) for i in range(count)]).encode()
 
 
+def six_digit_ids(count: int) -> set[int]:
+    return set(range(100_000, 100_000 + count))
+
+
 def silver(*records: dict[str, Any]) -> pa.Table:
     return parse_omm(list(records), source="celestrak", snapshot_ts=NOW).table
 
@@ -89,14 +93,39 @@ class TestDisappearances:
 
 class TestSixDigit:
     def test_first_snapshot(self) -> None:
-        assert check_six_digit("active", 5, None).passed
+        assert check_six_digit("active", six_digit_ids(5), None).passed
 
-    @pytest.mark.parametrize(("current", "passed"), [(10, True), (11, True), (9, False)])
-    def test_count_must_not_drop(self, current: int, passed: bool) -> None:
-        result = check_six_digit("active", current, 10)
+    @pytest.mark.parametrize("current", [100, 101])
+    def test_same_or_higher_count_passes(self, current: int) -> None:
+        result = check_six_digit("active", six_digit_ids(current), six_digit_ids(100))
 
-        assert result.passed is passed
-        assert result.severity is Severity.BLOCK
+        assert result.passed
+        assert "missing" not in result.detail
+
+    def test_small_drop_warns_and_lists_the_missing_objects(self) -> None:
+        result = check_six_digit("active", six_digit_ids(98), six_digit_ids(100), tolerance=0.05)
+
+        assert (result.passed, result.severity) == (False, Severity.WARN)
+        assert result.detail == ("98 six-digit objects vs 100 previously; missing: 100098, 100099")
+
+    @pytest.mark.parametrize(("current", "severity"), [(95, Severity.WARN), (94, Severity.BLOCK)])
+    def test_drop_beyond_the_tolerance_blocks(self, current: int, severity: Severity) -> None:
+        result = check_six_digit(
+            "active", six_digit_ids(current), six_digit_ids(100), tolerance=0.05
+        )
+
+        assert (result.passed, result.severity) == (False, severity)
+
+    def test_any_drop_blocks_without_a_tolerance(self) -> None:
+        result = check_six_digit("satcat", six_digit_ids(99), six_digit_ids(100))
+
+        assert (result.passed, result.severity) == (False, Severity.BLOCK)
+
+    def test_five_digit_objects_are_not_listed(self) -> None:
+        previous = six_digit_ids(100) | {25544}
+        result = check_six_digit("active", six_digit_ids(99), previous, tolerance=0.05)
+
+        assert result.detail.endswith("missing: 100099")
 
 
 class TestSilverExpectations:

@@ -82,6 +82,13 @@ def test_wrong_file_is_refused() -> None:
         parse_satcat_csv(b'[{"NORAD_CAT_ID": 1}]', snapshot_ts=NOW)
 
 
+def test_malformed_csv_is_refused() -> None:
+    oversized_field = b'"' + b"x" * 200_000 + b'"'
+
+    with pytest.raises(ValueError, match="not a SATCAT CSV"):
+        parse_satcat_csv(oversized_field, snapshot_ts=NOW)
+
+
 def test_naive_snapshot_is_refused() -> None:
     with pytest.raises(ValueError, match="timezone-aware"):
         parse_satcat_csv(csv(ISS), snapshot_ts=datetime(2026, 11, 29))  # noqa: DTZ001

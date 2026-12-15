@@ -147,6 +147,22 @@ def test_failed_login_blocks_without_querying(tmp_path: Path) -> None:
     assert store.get("spacetrack-gp").blocked_reason == "login failed (HTTP 200)"
 
 
+@pytest.mark.parametrize("status", [500, 503])
+def test_server_error_at_login_is_transient(tmp_path: Path, status: int) -> None:
+    clock = Clock()
+    logins = iter([httpx.Response(status), httpx.Response(200, text="")])
+    fake = FakeSpaceTrack(login=lambda r: next(logins))
+    client, store = make(tmp_path, fake, clock)
+
+    with pytest.raises(TransientError, match=f"HTTP {status}"):
+        client.fetch_gp()
+
+    assert fake.paths == ["/ajaxauth/login"]
+    assert store.get("spacetrack-gp").blocked_reason is None
+    clock.current += timedelta(hours=2)
+    assert isinstance(client.fetch_gp(), Fetched)
+
+
 @pytest.mark.parametrize("status", [401, 403, 429])
 def test_refusal_blocks_and_still_logs_out(tmp_path: Path, status: int) -> None:
     clock = Clock()
@@ -200,6 +216,23 @@ def test_network_failure_is_transient(tmp_path: Path) -> None:
     with pytest.raises(TransientError):
         client.fetch_gp()
     assert store.get("spacetrack-gp").last_attempt_at is None
+
+
+def test_timed_out_query_counts_as_the_hourly_attempt(tmp_path: Path) -> None:
+    def times_out(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    clock = Clock()
+    fake = FakeSpaceTrack(gp=times_out)
+    client, store = make(tmp_path, fake, clock)
+
+    with pytest.raises(TransientError):
+        client.fetch_gp()
+
+    assert store.get("spacetrack-gp").last_attempt_at == T0
+    clock.current += timedelta(minutes=10)
+    assert isinstance(client.fetch_gp(), Skipped)
+    assert fake.paths.count(GP_PATH) == 1
 
 
 def test_full_minute_window_is_waited_out(tmp_path: Path) -> None:
