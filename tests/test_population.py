@@ -112,6 +112,23 @@ def test_growth_follows_launches_and_decays_without_debris(tables: dict[str, pa.
     assert not any(kind == "DEB" for _, kind in rows)
 
 
+def test_growth_leaves_out_satellites_released_from_a_station() -> None:
+    launch = date(1998, 11, 20)
+    growth = compute(
+        inputs(
+            elements(n1=LEO),
+            obj(1, "ISS (ZARYA)", intl_designator="1998-067A", launch_date=launch),
+            obj(2, "FLOCK 1-1", intl_designator="1998-067DA", launch_date=launch),
+            obj(3, "OTHER", intl_designator="1998-066B", launch_date=launch),
+            obj(4, "NO DESIGNATOR", launch_date=launch),
+            obj(5, "R/B", intl_designator="1998-067B", launch_date=launch, object_type="R/B"),
+        )
+    )[GROWTH].to_pylist()
+
+    launched = {r["object_type"]: r["launched"] for r in growth if r["year"] == 1998}
+    assert launched == {"PAY": 3, "R/B": 1}
+
+
 def test_latest_element_set_of_objects_in_the_snapshot() -> None:
     records = [
         omm_record(NORAD_CAT_ID=1, EPOCH="2026-12-13T00:00:00"),

@@ -9,7 +9,8 @@ Reads the latest catalog snapshot and SATCAT at a single lakeFS commit and write
 - `gold/catalog_growth/data.parquet`: payloads and rocket bodies in orbit per year since 1957.
 
 The tables are computed and checked first, then written on one `analytics-*` branch and merged,
-so main never holds half an update. A run for a snapshot that was already analysed does nothing.
+so main never holds half an update. A snapshot that was already analysed with the same SQL is not
+published again.
 The SQL is in `analytics/sql/`.
 """
 
@@ -30,7 +31,13 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from ingest.bronze import BRONZE_SATCAT_PREFIX, latest_bronze_path, latest_object, snapshot_id
+from ingest.bronze import (
+    BRONZE_SATCAT_PREFIX,
+    latest_bronze_path,
+    latest_object,
+    sha256_hex,
+    snapshot_id,
+)
 from ingest.lake import LakeSettings, ensure_repository, get_object, make_client, put_object
 from ingest.omm import SCHEMA
 from ingest.satcat import ACTIVE_STATUS_CODES, SATCAT_SCHEMA, SILVER_SATCAT_PATH
@@ -75,6 +82,12 @@ class Inputs:
 class PopulationRun:
     tables: dict[str, pa.Table]
     merge_commit: str | None  # None: this snapshot was analysed before
+
+
+def model_version() -> str:
+    """Identifies the SQL models, so that changed SQL is run again on the same snapshot."""
+    models = sorted(SQL_DIR.glob("*.sql"))
+    return sha256_hex(b"".join(path.read_bytes() for path in models))[:12]
 
 
 def _snapshot_time(snapshot: str) -> datetime:
@@ -142,6 +155,7 @@ def compute(inputs: Inputs) -> dict[str, pa.Table]:
         "gp_snapshot": inputs.gp_snapshot,
         "satcat_snapshot": inputs.satcat_snapshot,
         "source_commit": inputs.commit_id,
+        "model_version": model_version(),
     }
     with duckdb.connect() as con:
 
@@ -189,10 +203,8 @@ def already_analysed(ref: lakefs.Reference, inputs: Inputs) -> bool:
     if not ref.object(path).exists():
         return False
     [summary] = pq.read_table(io.BytesIO(get_object(ref, path)), partitioning=None).to_pylist()
-    return (summary["gp_snapshot"], summary["satcat_snapshot"]) == (
-        inputs.gp_snapshot,
-        inputs.satcat_snapshot,
-    )
+    analysed = (summary["gp_snapshot"], summary["satcat_snapshot"], summary.get("model_version"))
+    return analysed == (inputs.gp_snapshot, inputs.satcat_snapshot, model_version())
 
 
 def analyse_population(

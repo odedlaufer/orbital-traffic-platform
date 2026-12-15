@@ -53,8 +53,8 @@ recent.columns.name = None
 c.raw_html(c.data_table(recent))
 ```
 
-[Debris is not shown over time: the public catalog dates a fragment by the launch of the object it
-came from, not by the break-up.]{.note}
+[Debris and satellites released from a space station are not shown over time: the public catalog
+gives them the launch date of the object they came from, not their own.]{.note}
 
 ## `{python} f"{satellites.launched[this_year]:,}"` satellites launched this year, `{python} f"{satellites.decayed[this_year]:,}"` re-entered
 

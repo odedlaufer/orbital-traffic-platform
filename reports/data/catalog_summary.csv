@@ -1,2 +1,2 @@
-"day","objects","six_digit_objects","payloads","active_payloads","rocket_bodies","debris","unknown","leo_objects","satcat_in_orbit","gp_snapshot","satcat_snapshot","source_commit"
-2026-12-15,32688,1660,19800,16952,2221,10147,520,28591,35413,"20261215T080106Z","20261215T081658Z","c956c6e361dd0f6d77ba3d38eb8affd542f3945291d37c75830bd42000b3a3b3"
+"day","objects","six_digit_objects","payloads","active_payloads","rocket_bodies","debris","unknown","leo_objects","satcat_in_orbit","gp_snapshot","satcat_snapshot","source_commit","model_version"
+2026-12-15,32688,1660,19800,16952,2221,10147,520,28591,35413,"20261215T080106Z","20261215T081658Z","20ce1761ab04e32bfa88e39d623fb73a31fdc521451eae5f506fc868037f4795","7ce7462bc40d"

@@ -110,7 +110,7 @@ pipeline: .env ## Ingest, then audit and publish that branch: make pipeline [SOU
 population: .env ## Population tables for the newest catalog snapshot (FR-AN1)
 	uv run --frozen python -m analytics.population
 
-.PHONY: report-data report report-preview
+.PHONY: report-data report report-preview report-publish
 
 QUARTO := uv run --frozen --group reports quarto
 
@@ -122,6 +122,16 @@ report: ## Build the static reports into reports/_site
 
 report-preview: ## Open the reports in the browser and rebuild them on change
 	$(QUARTO) preview reports
+
+report-publish: ## Publish the committed reports to the public gh-pages branch
+	@git diff --quiet HEAD -- reports || { echo "commit the changes in reports/ first"; exit 1; }
+	@$(MAKE) --no-print-directory report
+	@touch reports/_site/.nojekyll
+	@repo="$$PWD"; export GIT_INDEX_FILE="$$(mktemp -d)/index"; cd reports/_site && \
+	    git --git-dir="$$repo/.git" --work-tree=. add -A -f . && \
+	    tree="$$(git --git-dir="$$repo/.git" write-tree)" && cd "$$repo" && \
+	    commit="$$(git commit-tree "$$tree" -m "reports from $$(git rev-parse --short HEAD)")" && \
+	    git push -q -f origin "$$commit:refs/heads/gh-pages" && echo "published to gh-pages"
 
 .PHONY: history-sample history-plan history-download
 

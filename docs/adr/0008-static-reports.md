@@ -22,6 +22,8 @@ The reports are Quarto pages in `reports/`, with Altair charts, rendered to stat
   lake, and Git shows how the published numbers changed.
 - `make report` renders the site. The tools are a separate `reports` dependency group and are not
   part of the pipeline image.
+- `make report-publish` pushes the built site to the `gh-pages` branch from the laptop. It refuses
+  uncommitted changes in `reports/`, so the public page always matches a commit.
 - SQL stays in `analytics/sql/`; the pages read finished tables and do not define metrics.
 
 ## Alternatives considered
