@@ -1,0 +1,39 @@
+/*-- scss:defaults --*/
+$font-family-sans-serif: system-ui, -apple-system, "Segoe UI", sans-serif;
+$body-color: #191919;
+$body-bg: #ffffff;
+$link-color: #1b64be;
+$navbar-bg: #ffffff;
+$navbar-fg: #191919;
+
+/*-- scss:rules --*/
+.navbar { border-bottom: 1px solid #e7e7e7; }
+#quarto-content main { max-width: 880px; min-width: 0; margin-inline: auto; }
+h1.title { font-weight: 650; letter-spacing: -0.01em; }
+h2 { border-bottom: 0; font-size: 1.35rem; font-weight: 650; margin-top: 3rem; }
+.lead-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 1.5rem;
+  margin: 1.75rem 0 1rem;
+}
+.lead-figures div { border-top: 2px solid #191919; padding-top: 0.6rem; }
+.lead-figures strong { display: block; font-size: 2rem; font-weight: 650; line-height: 1.15; }
+.lead-figures span { color: #666666; font-size: 0.9rem; line-height: 1.35; display: block; }
+.chart, .chart.vega-embed { display: block; width: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.1rem; color: #666666; font-size: 0.85rem; }
+.legend i {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+  margin-right: 0.4rem;
+}
+details { color: #666666; font-size: 0.9rem; margin-top: 0.25rem; }
+.numbers { overflow-x: auto; max-width: calc(100vw - 2.5rem); }
+.numbers table { font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.numbers th, .numbers td { text-align: right; padding: 0.2rem 0.75rem; }
+.numbers th:first-child, .numbers td:first-child { text-align: left; padding-left: 0; }
+.numbers thead th { border-bottom: 1px solid #c2c2c2; font-weight: 600; }
+.numbers tbody tr { border-bottom: 1px solid #e7e7e7; }
+.note { color: #666666; font-size: 0.9rem; }
