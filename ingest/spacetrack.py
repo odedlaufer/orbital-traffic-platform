@@ -1,4 +1,4 @@
-"""Polite Space-Track client for the full GP catalog (ADR-0006, docs/data-sources.md).
+"""Polite Space-Track client: full GP catalog (ADR-0006) and GP history (ADR-0007).
 
 Rules enforced here, not left to the caller:
 
@@ -10,6 +10,9 @@ Rules enforced here, not left to the caller:
 - Server errors (5xx, at login too) and network failures raise `TransientError`. The `gp` attempt
   is recorded before the query is sent, so a query that fails or times out still counts as this
   hour's attempt and a retry waits for the next window.
+- `gp_history`: one query per minute in one session, no retries. It keeps its own state file, so a
+  backfill never writes the live catalog's state while a scheduled run is using it. At one query
+  per minute both together stay far below the account limits.
 
 Credentials come from `.env` (`SPACETRACK_IDENTITY`, `SPACETRACK_PASSWORD`, ENG-3). Raw records
 stay in the local lake (ADR-005).
@@ -22,8 +25,9 @@ import contextlib
 import json
 import sys
 import time
-from collections.abc import Callable, Sequence
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable, Generator, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -49,12 +53,17 @@ GP_QUERY = (
     "/decay_date/null-val/epoch/%3Enow-10/orderby/norad_cat_id/format/json"
 )
 GP_INTERVAL = timedelta(hours=1)
+HISTORY_SUBJECT = "spacetrack-gp-history"
+HISTORY_SPACING_S = 60.0
+HISTORY_STATE_PATH = Path("data/state/spacetrack-history.json")
 PER_MINUTE = 29
 PER_HOUR = 299
 LAST_MINUTE = 59
 FORBIDDEN_MINUTES = (0, LAST_MINUTE)
 DEFAULT_STATE_PATH = Path("data/state/spacetrack.json")
 HTTP_OK = 200
+ACCOUNT_REFUSALS = (HTTP_OK, 401, 403, 429)  # 200: an error object or a failed login
+HTTP_UNAUTHORIZED = 401
 HTTP_SERVER_ERROR = 500
 
 
@@ -66,6 +75,23 @@ class SpaceTrackSettings(BaseSettings):
     identity: str
     password: SecretStr
     base_url: str = "https://www.space-track.org"
+
+
+@dataclass(frozen=True)
+class HistoryQuery:
+    """Element sets of some objects with an epoch between two dates."""
+
+    norad_ids: tuple[int, ...]
+    start: date
+    end: date
+
+    @property
+    def path(self) -> str:
+        ids = ",".join(str(i) for i in self.norad_ids)
+        return (
+            f"/basicspacedata/query/class/gp_history/NORAD_CAT_ID/{ids}"
+            f"/EPOCH/{self.start}--{self.end}/orderby/NORAD_CAT_ID/format/json"
+        )
 
 
 class SpaceTrackClient:
@@ -111,9 +137,31 @@ class SpaceTrackClient:
         finally:
             self._logout()
 
+    def fetch_history(
+        self, queries: Sequence[HistoryQuery]
+    ) -> Generator[tuple[HistoryQuery, Fetched]]:
+        """Send `gp_history` queries one per minute, yielding each response before the next.
+
+        The caller must store each response before asking for the next one.
+        """
+        state = self.store.get(HISTORY_SUBJECT)
+        if state.blocked_reason:
+            raise SourceBlockedError(
+                f"the history backfill is blocked ({state.blocked_reason}); review, then run "
+                f"`python -m ingest.history unblock`"
+            )
+        self._login(HISTORY_SUBJECT)
+        try:
+            for index, query in enumerate(queries):
+                if index:
+                    self.sleep(HISTORY_SPACING_S)
+                yield query, self._query_history(query)
+        finally:
+            self._logout()
+
     # ------------------------------------------------------------------ requests
 
-    def _login(self) -> None:
+    def _login(self, subject: str = GP_SUBJECT) -> None:
         response = self._send(
             "POST",
             "/ajaxauth/login",
@@ -126,8 +174,8 @@ class SpaceTrackClient:
             raise TransientError(f"Space-Track login: server error HTTP {response.status_code}")
         failed = response.status_code != HTTP_OK or "failed" in response.text.lower()
         if failed:
-            self._block(f"login failed (HTTP {response.status_code})")
-            raise SourceRefusedError(SOURCE, GP_SUBJECT, response.status_code, "/ajaxauth/login")
+            self._block(subject, f"login failed (HTTP {response.status_code})")
+            raise SourceRefusedError(SOURCE, subject, response.status_code, "/ajaxauth/login")
 
     def _logout(self) -> None:
         with contextlib.suppress(TransientError):  # the session expires anyway
@@ -155,6 +203,22 @@ class SpaceTrackClient:
         url = f"{self.settings.base_url}{GP_QUERY}"
         return Fetched(GP_SUBJECT, url, response.content, attempted_at, None, None)
 
+    def _query_history(self, query: HistoryQuery) -> Fetched:
+        sent_at = self.now()
+        response = self._send("GET", query.path)
+        status = response.status_code
+        if status >= HTTP_SERVER_ERROR:
+            raise TransientError(f"Space-Track server error HTTP {status}")
+        if status == HTTP_UNAUTHORIZED:  # e.g. the laptop slept through the session
+            raise TransientError("the Space-Track session expired")
+        error = _error_message(response)
+        if status != HTTP_OK or error is not None:
+            reason = f"HTTP {status} at {sent_at:%FT%TZ}" + (f": {error}" if error else "")
+            self._block(HISTORY_SUBJECT, reason)
+            raise SourceRefusedError(SOURCE, HISTORY_SUBJECT, status, query.path, error or "")
+        url = f"{self.settings.base_url}{query.path}"
+        return Fetched(HISTORY_SUBJECT, url, response.content, sent_at, None, None)
+
     def _send(self, method: str, path: str, **kwargs: object) -> httpx.Response:
         self._wait_for_minute_budget()
         self.store.record_request(self.now())
@@ -180,9 +244,9 @@ class SpaceTrackClient:
             )
             self.sleep((target - now).total_seconds())
 
-    def _block(self, reason: str) -> None:
-        state = self.store.get(GP_SUBJECT)
-        self.store.put(GP_SUBJECT, state.model_copy(update={"blocked_reason": reason}))
+    def _block(self, subject: str, reason: str) -> None:
+        state = self.store.get(subject)
+        self.store.put(subject, state.model_copy(update={"blocked_reason": reason}))
 
 
 def _error_message(response: httpx.Response) -> str | None:
@@ -198,11 +262,23 @@ def _error_message(response: httpx.Response) -> str | None:
     return None
 
 
-def unblock(store: StateStore) -> GroupState:
+def unblock(store: StateStore, subject: str = GP_SUBJECT) -> GroupState:
     """Clear a block after a human has reviewed it. Keeps the attempt time."""
-    state = store.get(GP_SUBJECT).model_copy(update={"blocked_reason": None})
-    store.put(GP_SUBJECT, state)
+    state = store.get(subject).model_copy(update={"blocked_reason": None})
+    store.put(subject, state)
     return state
+
+
+def unblock_history(store: StateStore) -> GroupState:
+    return unblock(store, HISTORY_SUBJECT)
+
+
+def block_after_account_refusal(live: StateStore, exc: Exception) -> None:
+    """Stop the scheduled catalog too when Space-Track refused the account, not just one query."""
+    if isinstance(exc, SourceRefusedError) and exc.status in ACCOUNT_REFUSALS:
+        state = live.get(GP_SUBJECT)
+        reason = f"history backfill refused: {exc}"
+        live.put(GP_SUBJECT, state.model_copy(update={"blocked_reason": reason}))
 
 
 def main(argv: Sequence[str] | None = None) -> int:

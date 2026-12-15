@@ -10,3 +10,4 @@ File name: `NNNN-short-title.md`. Status: `Proposed`, `Accepted`, `Superseded by
 | --- | --- | --- |
 | [0001](0001-stack.md) | Platform stack | Accepted |
 | [0006](0006-catalog-source.md) | Space-Track `gp` as the catalog source | Accepted |
+| [0007](0007-gp-history.md) | GP history: a frozen sample of 463 objects | Accepted |

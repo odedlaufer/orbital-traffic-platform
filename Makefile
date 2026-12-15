@@ -105,6 +105,17 @@ publish: .env ## Audit an ingest branch and merge it to main if it passes: make 
 pipeline: .env ## Ingest, then audit and publish that branch: make pipeline [SOURCE=spacetrack]
 	uv run --frozen python -m validate.pipeline $(SOURCE) $(GROUPS)
 
+.PHONY: history-sample history-plan history-download
+
+history-sample: .env ## Pick the GP history sample from SATCAT on main (once, then commit it)
+	uv run --frozen python -m ingest.history sample
+
+history-plan: ## Show the GP history downloaded so far and what is left (sends nothing)
+	uv run --frozen python -m ingest.history plan
+
+history-download: .env ## Download the remaining GP history, one query a minute: [N=1] to limit it
+	uv run --frozen python -m ingest.history download $(if $(N),--max-queries $(N),)
+
 cleanup: .env ## Delete merged and expired ingest branches (DRY_RUN=1 to preview)
 	uv run --frozen python -m validate.cleanup $(if $(DRY_RUN),--dry-run,)
 

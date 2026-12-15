@@ -32,7 +32,7 @@ class Landing:
         """Write the download (body, then sidecar) atomically; return the body path."""
         body_path, meta_path = self._paths(source, fetched.group, fetched.fetched_at)
         body_path.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write(body_path, fetched.body)
+        atomic_write(body_path, fetched.body)
         meta = {
             "group": fetched.group,
             "url": fetched.url,
@@ -42,7 +42,7 @@ class Landing:
             "sha256": hashlib.sha256(fetched.body).hexdigest(),
             "size_bytes": len(fetched.body),
         }
-        _atomic_write(meta_path, json.dumps(meta, indent=2).encode())
+        atomic_write(meta_path, json.dumps(meta, indent=2).encode())
         return body_path
 
     def pending(self, source: str) -> list[Fetched]:
@@ -78,7 +78,7 @@ class Landing:
         return stem.with_suffix(".body"), stem.with_suffix(".json")
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
+def atomic_write(path: Path, data: bytes) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".landing-")
     try:
         with os.fdopen(fd, "wb") as handle:
