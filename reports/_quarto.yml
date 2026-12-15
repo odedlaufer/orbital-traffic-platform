@@ -1,0 +1,33 @@
+project:
+  type: website
+  output-dir: _site
+  render: ["*.qmd"]
+  pre-render: build_assets.py
+  resources: [vendor/vega.js]
+
+website:
+  title: "Orbital Traffic & Space Weather"
+  page-navigation: false
+  navbar:
+    left:
+      - text: Population
+        href: index.qmd
+    right:
+      - text: Source code
+        href: https://github.com/odedlaufer/orbital-traffic-platform
+  page-footer: >
+    Orbital data: CelesTrak and Space-Track.org (18th/19th Space Defense Squadron).
+    Analytical results, not for operational use.
+
+format:
+  html:
+    theme: [default, theme.scss]
+    toc: false
+    page-layout: full
+    link-external-newwindow: true
+    include-in-header:
+      text: <script src="vendor/vega.js"></script>
+
+execute:
+  echo: false
+  warning: false

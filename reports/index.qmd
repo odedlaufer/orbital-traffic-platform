@@ -1,0 +1,148 @@
+---
+title: "What is in orbit"
+pagetitle: "What is in orbit"
+---
+
+```{python}
+from datetime import date
+
+import pandas as pd
+import charts as c
+
+summary = c.load("catalog_summary").iloc[0]
+growth = c.load("catalog_growth")
+bands = c.load("altitude_bands")
+population = c.load("population_daily")
+constellations = c.load("constellations")
+
+day = date.fromisoformat(str(summary.day))
+as_of = f"{day.day} {day:%B %Y}"
+this_year = day.year
+satellites = growth[growth.object_type == "PAY"].set_index("year")
+largest = constellations[constellations.constellation != "Other"].iloc[0]
+band_totals = bands.groupby("band_km").objects.sum()
+busiest = int(band_totals.idxmax())
+ten_years = satellites.in_orbit[this_year] / satellites.in_orbit[this_year - 10]
+```
+
+Every tracked object with a published orbit, as of `{python} as_of`. The catalog is
+downloaded every two hours, checked against orbital physics and versioned before it gets here.
+
+```{python}
+c.raw_html(c.lead_figures([
+    (f"{summary.objects:,}", "tracked objects in orbit"),
+    (f"{summary.active_payloads:,}", "of them are active satellites"),
+    (f"{largest.share_of_active:.0%}", f"of active satellites belong to {largest.constellation}"),
+    (f"{summary.six_digit_objects:,}", "have a 6-digit catalog number, which 5-digit software cannot store"),
+]))
+```
+
+## Satellites in orbit have grown `{python} f"{ten_years:.1f}"` times in ten years
+
+```{python}
+c.show(
+    c.growth_chart(growth),
+    "Line chart: satellites and rocket bodies in orbit at the end of each year since 1957",
+)
+```
+
+```{python}
+recent = growth[growth.year >= this_year - 10].pivot(index="year", columns="object_type", values="in_orbit")
+recent = recent.reset_index().rename(columns={"year": "Year", "PAY": "Satellites", "R/B": "Rocket bodies"})
+recent.columns.name = None
+c.raw_html(c.data_table(recent))
+```
+
+[Debris is not shown over time: the public catalog dates a fragment by the launch of the object it
+came from, not by the break-up.]{.note}
+
+## `{python} f"{satellites.launched[this_year]:,}"` satellites launched this year, `{python} f"{satellites.decayed[this_year]:,}"` re-entered
+
+```{python}
+c.show(
+    c.flow_chart(growth),
+    "Column chart: satellites launched and re-entered per year since 2000",
+)
+```
+
+[`{python} str(this_year)` runs until `{python} as_of`.]{.note}
+
+```{python}
+flow = satellites.loc[this_year - 10:, ["launched", "decayed"]].reset_index()
+c.raw_html(c.data_table(flow.rename(columns={"year": "Year", "launched": "Launched", "decayed": "Re-entered"})))
+```
+
+## The busiest altitude is `{python} f"{busiest}–{busiest + 50} km"`
+
+```{python}
+c.class_legend()
+```
+
+```{python}
+c.show(
+    c.altitude_chart(bands),
+    "Stacked columns: objects in low Earth orbit per 50 km of altitude, by type",
+)
+```
+
+[Objects in low Earth orbit by mean altitude. Each 50 km band holds everything whose average height
+falls inside it.]{.note}
+
+```{python}
+c.raw_html(c.data_table(c.class_table(bands, "band_km", "From km")))
+```
+
+## `{python} largest.constellation` operates `{python} f"{largest.share_of_active:.0%}"` of all active satellites
+
+```{python}
+c.show(
+    c.constellation_chart(constellations),
+    "Bar chart: active satellites per constellation",
+)
+```
+
+[Active satellites. Matched by name in the public catalog; smaller fleets are not listed.]{.note}
+
+## Who owns it
+
+```{python}
+c.class_legend()
+```
+
+```{python}
+c.show(
+    c.owner_chart(population),
+    "Stacked bars: objects in orbit for the eight largest owners, by type",
+)
+```
+
+```{python}
+owners = c.class_table(population, "owner", "Owner").nlargest(12, "Total")
+owners["Owner"] = owners["Owner"].map(c.OWNERS).fillna(owners["Owner"])
+c.raw_html(c.data_table(owners))
+```
+
+## Where it orbits
+
+```{python}
+names = {
+    "LEO": "Low Earth orbit",
+    "MEO": "Medium Earth orbit",
+    "GEO": "Geostationary belt",
+    "HEO": "Highly elliptical orbit",
+}
+regimes = c.class_table(population, "regime", "Orbit").sort_values("Total", ascending=False)
+regimes["Orbit"] = regimes["Orbit"].map(names)
+c.raw_html(c.data_table(regimes, collapsed=False))
+```
+
+## About the data
+
+- **Sources.** Orbits from Space-Track.org, object details from the CelesTrak satellite catalog.
+- **Coverage.** `{python} f"{summary.objects:,}"` of the `{python} f"{summary.satcat_in_orbit:,}"`
+  objects that the satellite catalog lists in orbit had a published orbit from the last ten days.
+  The rest are lost, rarely tracked or not published.
+- **Version.** Catalog snapshot `{python} summary.gp_snapshot`, data commit
+  `{python} summary.source_commit[:12]`.
+- **Limits.** Counts depend on what is tracked: objects smaller than about 10 cm are not in the
+  catalog. Results are analytical and must not be used for operational decisions.

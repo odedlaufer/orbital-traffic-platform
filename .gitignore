@@ -20,7 +20,7 @@ htmlcov/
 !.env.example
 
 # Local data: raw downloads are never committed
-data/
+/data/
 
 # OS / editors
 .DS_Store

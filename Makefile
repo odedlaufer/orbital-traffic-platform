@@ -110,6 +110,19 @@ pipeline: .env ## Ingest, then audit and publish that branch: make pipeline [SOU
 population: .env ## Population tables for the newest catalog snapshot (FR-AN1)
 	uv run --frozen python -m analytics.population
 
+.PHONY: report-data report report-preview
+
+QUARTO := uv run --frozen --group reports quarto
+
+report-data: .env ## Export the newest gold tables to reports/data (then commit them)
+	uv run --frozen python -m analytics.export
+
+report: ## Build the static reports into reports/_site
+	$(QUARTO) render reports
+
+report-preview: ## Open the reports in the browser and rebuild them on change
+	$(QUARTO) preview reports
+
 .PHONY: history-sample history-plan history-download
 
 history-sample: .env ## Pick the GP history sample from SATCAT on main (once, then commit it)

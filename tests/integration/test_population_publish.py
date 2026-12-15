@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+from csv import DictReader
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ import pyarrow.parquet as pq
 import pytest
 from pydantic import SecretStr
 
+from analytics.export import export
 from analytics.population import AnalyticsError, analyse_population
 from ingest.celestrak import CelesTrakClient, StateStore
 from ingest.lake import get_object
@@ -87,3 +89,27 @@ def test_snapshot_is_analysed_once_and_merged(repo: lakefs.Repository, tmp_path:
     assert again.merge_commit is not None
     derived = rows(repo, "silver/gp_derived/data.parquet")
     assert [r["norad_id"] for r in derived] == [7, 25544, 100123]
+
+
+def test_export_writes_counts_of_the_newest_day_only(
+    repo: lakefs.Repository, tmp_path: Path
+) -> None:
+    folder = tmp_path / "data"
+    with pytest.raises(LookupError, match="make population"):
+        export(repo.branch("main"), folder)
+    assert not folder.exists()
+
+    publish_catalog(repo, tmp_path, T0 - timedelta(days=1), 25544, 31141, 100123)
+    publish_satcat(repo, tmp_path)
+    analyse_population(repo, now=T0)
+    publish_catalog(repo, tmp_path, T0, 25544, 31141, 100123)
+    analyse_population(repo, now=T0)
+
+    paths = export(repo.branch("main"), folder)
+
+    with (folder / "catalog_summary.csv").open(newline="") as handle:
+        [summary] = DictReader(handle)
+    assert (summary["day"], summary["objects"]) == ("2026-12-15", "3")
+    assert len(paths) == 6
+    headers = {name for p in paths for name in p.read_text().splitlines()[0].split(",")}
+    assert not headers & {'"norad_id"', '"object_name"', '"mean_motion"', '"epoch"'}
