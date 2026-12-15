@@ -17,7 +17,7 @@ from ingest.lake import get_object
 from screening.engine import CONJUNCTION_SCHEMA, Settings
 from screening.pairs import label_pairs
 from screening.parallel import screen
-from screening.publish import publish, table_path
+from screening.publish import publish, screened_before, table_path
 from screening.run import select_objects
 from tests.integration.test_population_publish import T0, publish_catalog, publish_satcat
 
@@ -41,8 +41,10 @@ def test_results_are_merged_only_when_they_pass(repo: lakefs.Repository, tmp_pat
     result = screen(select_objects(inputs), settings, workers=1)
     result = replace(result, conjunctions=label_pairs(result.conjunctions, inputs.satcat))
 
+    assert not screened_before(repo.ref(source), inputs)
     published = publish(repo, inputs, settings, result, now=T0)
 
+    assert screened_before(main, inputs)
     assert published.run_id == "screen-20261215T080100Z"
     assert published.merge_commit == main.head.get_commit().id
     assert {b.id for b in repo.branches(prefix="screen-")} == set()

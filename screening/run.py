@@ -4,7 +4,11 @@
 2,000 km on all cores, checks the result and merges it into main. With `--hours` it screens a
 shorter or longer window and only prints what it found.
 
-Exit codes: 0 done; 1 nothing to screen, or blocked by a check.
+The `screening` flow runs it with `--if-new` after every `catalog.merged` event. The event only
+says that something was merged: the run takes the newest commit of main, and does nothing if that
+catalog was screened before. So a repeated event, or a backlog of them, costs one screening.
+
+Exit codes: 0 done, or screened before; 1 nothing to screen, or blocked by a check.
 """
 
 from __future__ import annotations
@@ -22,7 +26,7 @@ from ingest.lake import LakeSettings, ensure_repository, make_client
 from screening.engine import Settings
 from screening.pairs import label_pairs
 from screening.parallel import Screening, screen
-from screening.publish import CO_ORBITING_KMS, Published, publish
+from screening.publish import CO_ORBITING_KMS, Published, publish, screened_before
 
 MAX_PERIGEE_KM = 2_000.0
 HORIZON_HOURS = 72.0
@@ -107,16 +111,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m screening.run", description=__doc__)
     parser.add_argument("--hours", type=float, help="other window than 72 h; prints only")
     parser.add_argument("--workers", type=int, help="cores to use (default: all)")
+    parser.add_argument(
+        "--if-new", action="store_true", help="do nothing if this catalog was screened before"
+    )
     args = parser.parse_args(argv)
 
     lake = LakeSettings()
     repo = ensure_repository(make_client(lake), lake)
     commit_id = repo.branch(lake.default_branch).head.get_commit().id
+    ref = repo.ref(commit_id)
     try:
-        inputs = read_inputs(repo.ref(commit_id), commit_id)
+        inputs = read_inputs(ref, commit_id)
     except AnalyticsError as exc:
         print(exc, file=sys.stderr)
         return 1
+    if args.if_new and screened_before(ref, inputs):
+        print(f"nothing new: catalog {inputs.gp_snapshot} was screened before")
+        return 0
     settings = Settings(start=inputs.taken_at, hours=args.hours or HORIZON_HOURS)
     result = screen(select_objects(inputs), settings, args.workers)
     result = replace(result, conjunctions=label_pairs(result.conjunctions, inputs.satcat))
