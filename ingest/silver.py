@@ -84,14 +84,14 @@ def parse_snapshot(fetched: Fetched, source: str = "celestrak") -> ParsedSnapsho
         return ParsedSnapshot(
             fetched.group,
             SCHEMA.empty_table(),
-            _quarantine_table(fetched, rejected, records=[]),
+            quarantine_table(fetched, rejected, records=[]),
         )
 
     result = parse_omm(records, source=source, snapshot_ts=fetched.fetched_at)
     return ParsedSnapshot(
         fetched.group,
         result.table,
-        _quarantine_table(fetched, result.rejected, records=records),
+        quarantine_table(fetched, result.rejected, records=records),
     )
 
 
@@ -134,9 +134,10 @@ def write_quarantine(branch: lakefs.Branch, fetched: Fetched, quarantine: pa.Tab
     return path
 
 
-def _quarantine_table(
-    fetched: Fetched, rejected: list[Rejected], records: list[dict[str, object]]
+def quarantine_table(
+    fetched: Fetched, rejected: list[Rejected], records: list[dict[str, Any]]
 ) -> pa.Table:
+    """Rejected records as quarantine rows, each with its reason and raw JSON."""
     rows = [
         {
             "group": fetched.group,

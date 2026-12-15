@@ -20,8 +20,11 @@ groups); rolling groups such as `last-30-days` naturally shed objects.
 
 SATCAT branches get the same IDs applied to the satellite catalog: DQ-01 (readable CSV; the
 catalog never shrinks, since decayed objects stay in it), DQ-02 (Great Expectations: `norad_id`
-unique and not null, known object types) and DQ-09 (6-digit count never drops). Each branch is
-checked only for the subjects it changed.
+unique and not null, known object types) and DQ-09 (6-digit count never drops).
+
+History branches (ADR-0007) get DQ-01 (each response is readable and holds only the objects and
+epochs that were asked for), DQ-02 (same suite as the live table) and DQ-08 (objects without any
+history are listed). Each branch is checked only for the subjects it changed.
 """
 
 from __future__ import annotations
@@ -31,9 +34,9 @@ import json
 import logging
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -72,6 +75,7 @@ from ingest.bronze import (
     latest_bronze_path,
     latest_object,
 )
+from ingest.history_lake import BRONZE_HISTORY_PREFIX, HISTORY_GROUP, SILVER_HISTORY_PREFIX
 from ingest.lake import LakeSettings, ensure_repository, get_object, make_client
 from ingest.omm import SCHEMA, SIX_DIGIT_THRESHOLD, load_omm_json
 from ingest.run import parse_run_id
@@ -228,7 +232,7 @@ def check_six_digit(
     )
 
 
-def check_silver_expectations(table: pa.Table) -> CheckResult:
+def check_silver_expectations(table: pa.Table, subject: str = "silver") -> CheckResult:
     """DQ-02: Great Expectations suite over silver GP element rows."""
     expectations: list[Expectation] = []
     for column in REQUIRED_SILVER_COLUMNS:
@@ -241,7 +245,7 @@ def check_silver_expectations(table: pa.Table) -> CheckResult:
         ExpectColumnValuesToBeOfType(column="norad_id", type_="int64"),
         ExpectColumnValuesToBeBetween(column="norad_id", min_value=1, max_value=MAX_CATALOG_NUMBER),
     ]
-    return _run_suite("silver", "gp_elements", table, expectations)
+    return _run_suite(subject, "gp_elements", table, expectations)
 
 
 def check_satcat_expectations(table: pa.Table) -> CheckResult:
@@ -289,6 +293,64 @@ def check_satcat_payload(current: bytes, previous: bytes | None) -> list[CheckRe
             previous_rows=len(previous_ids),
         ),
         check_six_digit("satcat", current_ids, previous_ids),
+    ]
+
+
+@dataclass(frozen=True)
+class HistoryResponse:
+    """One `gp_history` response and the query it answers."""
+
+    name: str
+    norad_ids: frozenset[int]
+    start: date
+    end: date
+
+
+def check_history_payloads(
+    responses: Iterable[tuple[HistoryResponse, bytes]],
+) -> list[CheckResult]:
+    """DQ-01 and DQ-08 for history: every response matches its query; objects without history."""
+    asked: set[int] = set()
+    seen: set[int] = set()
+    problems: list[str] = []
+    count = rows = 0
+    for response, body in responses:
+        count += 1
+        asked |= response.norad_ids
+        try:
+            records = load_omm_json(body)
+            found = {int(r["NORAD_CAT_ID"]) for r in records}
+            days = {date.fromisoformat(str(r["EPOCH"])[:10]) for r in records}
+        except (KeyError, TypeError, ValueError) as exc:
+            problems.append(f"{response.name}: unreadable ({exc})")
+            continue
+        rows += len(records)
+        seen |= found
+        if found - response.norad_ids:
+            problems.append(f"{response.name}: objects that were not asked for")
+        if any(day < response.start or day > response.end for day in days):
+            problems.append(f"{response.name}: epochs outside {response.start}..{response.end}")
+    without = sorted(asked - seen)
+    return [
+        _result(
+            "DQ-01",
+            Severity.BLOCK,
+            not problems and rows > 0,
+            HISTORY_GROUP,
+            f"{count} responses with {rows} element sets"
+            + (f"; {'; '.join(problems)}" if problems else ""),
+            responses=count,
+            rows=rows,
+        ),
+        _result(
+            "DQ-08",
+            Severity.WARN,
+            not without,
+            HISTORY_GROUP,
+            f"{len(without)} of {len(asked)} objects have no history"
+            + (f": {_listed(without)}" if without else ""),
+            missing=len(without),
+        ),
     ]
 
 
@@ -382,6 +444,16 @@ def validate_ingest_branch(
         satcat = from_parquet(get_object(branch, SILVER_SATCAT_PATH), SATCAT_SCHEMA)
         results.append(check_satcat_expectations(satcat))
 
+    history_bronze = changed_objects(main, branch, f"{BRONZE_HISTORY_PREFIX}/")
+    if history_bronze:
+        results.extend(check_history_payloads(_history_responses(branch, history_bronze)))
+    history_paths = changed_objects(main, branch, f"{SILVER_HISTORY_PREFIX}/")
+    if history_paths:
+        history = pa.concat_tables(
+            [from_parquet(get_object(branch, p), SCHEMA) for p in history_paths]
+        )
+        results.append(check_silver_expectations(history, HISTORY_GROUP))
+
     return ValidationReport(
         run_id=branch_id,
         base_ref=main.head.get_commit().id,
@@ -428,6 +500,21 @@ def changed_objects(main: lakefs.Branch, branch: lakefs.Branch, prefix: str) -> 
         for change in main.diff(branch, prefix=prefix)
         if change.path_type == "object" and change.type in {"added", "changed"}
     )
+
+
+def _history_responses(
+    branch: lakefs.Branch, paths: Sequence[str]
+) -> Iterator[tuple[HistoryResponse, bytes]]:
+    """Read the responses one at a time; together they are too large to hold in memory."""
+    for path in paths:
+        metadata = branch.object(path).stat().metadata or {}
+        response = HistoryResponse(
+            name=path.removeprefix(f"{BRONZE_HISTORY_PREFIX}/"),
+            norad_ids=frozenset(int(i) for i in metadata["norad_ids"].split(",")),
+            start=date.fromisoformat(metadata["epoch_start"]),
+            end=date.fromisoformat(metadata["epoch_end"]),
+        )
+        yield response, get_object(branch, path)
 
 
 def _catalog_numbers(payload: bytes) -> set[int]:

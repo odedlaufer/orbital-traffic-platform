@@ -102,7 +102,7 @@ publish: .env ## Audit an ingest branch and merge it to main if it passes: make 
 
 .PHONY: pipeline
 
-pipeline: .env ## Ingest, then audit and publish that branch: make pipeline [SOURCE=spacetrack]
+pipeline: .env ## Ingest, then audit and publish that branch: make pipeline [SOURCE=spacetrack|satcat|history]
 	uv run --frozen python -m validate.pipeline $(SOURCE) $(GROUPS)
 
 .PHONY: history-sample history-plan history-download

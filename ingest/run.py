@@ -31,6 +31,8 @@ from ingest.bronze import (
     write_bronze,
 )
 from ingest.celestrak import CelesTrakClient
+from ingest.history import HistoryStore
+from ingest.history_lake import not_in_lake, write_history
 from ingest.lake import LakeSettings, ensure_repository, make_client
 from ingest.landing import Landing
 from ingest.migration import MigrationReport, Snapshot, write_migration_report
@@ -279,6 +281,48 @@ def ingest_satcat(
     )
 
 
+def ingest_history(
+    *,
+    store: HistoryStore,
+    repo: lakefs.Repository,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    default_branch: str = "main",
+) -> RunResult:
+    """Load downloaded GP history that is not on main yet (FR-CAT7); contacts no source."""
+    run_id = run_id_for("history", now())
+    files = not_in_lake(store.files(), repo.branch(default_branch))
+    if not files:
+        return RunResult(run_id, RunStatus.NOTHING_NEW)
+
+    branch = repo.branch(run_id).create(source_reference=default_branch)
+    history = write_history(branch, files, run_id)
+    commit = branch.commit(
+        message=f"ingest(history): {history.silver.rows_in} element sets",
+        metadata={
+            "run_id": run_id,
+            "source": "history",
+            "groups": "gp-history",
+            "bronze_objects": str(len(history.bronze)),
+            "bronze_bytes": str(sum(w.size_bytes for w in history.bronze)),
+            "downloaded_rows": str(history.downloaded_rows),
+            "silver_rows_in": str(history.silver.rows_in),
+            "silver_rows_added": str(history.silver.rows_added),
+            "silver_partitions": str(len(history.silver.partitions)),
+            "quarantined_rows": str(history.quarantined_rows),
+        },
+    )
+    return RunResult(
+        run_id,
+        RunStatus.COMMITTED,
+        branch=run_id,
+        commit_id=commit.get_commit().id,
+        written=history.bronze,
+        silver=history.silver,
+        quarantined_rows=history.quarantined_rows,
+        quarantine_paths=history.quarantine_paths,
+    )
+
+
 def ingest_gp(
     groups: Sequence[str],
     *,
@@ -331,6 +375,7 @@ def source_parser(prog: str, description: str | None) -> argparse.ArgumentParser
     sub = parser.add_subparsers(dest="source", required=True)
     sub.add_parser("spacetrack", help="full GP catalog from Space-Track (catalog source)")
     sub.add_parser("satcat", help="CelesTrak SATCAT (daily)")
+    sub.add_parser("history", help="load downloaded GP history (no request; see ingest.history)")
     groups = sub.add_parser("celestrak", help="CelesTrak GP groups (cross-check)")
     groups.add_argument("groups", nargs="+")
     return parser
@@ -338,6 +383,8 @@ def source_parser(prog: str, description: str | None) -> argparse.ArgumentParser
 
 def ingest_source(args: argparse.Namespace, repo: lakefs.Repository) -> RunResult:
     """Run the ingest selected by `source_parser` arguments with the production clients."""
+    if args.source == "history":
+        return ingest_history(store=HistoryStore(), repo=repo)
     landing = Landing()
     if args.source == "spacetrack":
         client = SpaceTrackClient(SpaceTrackSettings(), StateStore(spacetrack.DEFAULT_STATE_PATH))

@@ -40,6 +40,9 @@ Backfill a sample of **463 objects** over two years (2024-12-01 to 2026-12-01) t
 - The remaining queries are derived from the responses on disk, object by object. Every response
   is stored before the next query is sent. Any error stops the run; a human starts it again.
 - A response that never arrived was not downloaded, so a later run may request it again.
+- The responses are loaded through the same write-audit-publish gate as the live catalog, into
+  their own table `silver/gp_history`, partitioned by month. The live table rewrites its recent
+  partitions every two hours; a separate table means a backfill can never conflict with it.
 - Raw responses are never published (ADR-005).
 
 ## Alternatives considered
@@ -53,4 +56,6 @@ Backfill a sample of **463 objects** over two years (2024-12-01 to 2026-12-01) t
 ## Consequences
 
 - Results describe the sample, not the whole catalog; reports must say so.
+- `silver/gp_history` and `silver/gp_elements` overlap for the last days of the window; readers
+  that combine them deduplicate on (norad_id, epoch).
 - `data/history/` is irreplaceable until its files are merged into lakeFS.
