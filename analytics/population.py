@@ -171,6 +171,7 @@ def compute(inputs: Inputs) -> dict[str, pa.Table]:
 
         con.register("elements", inputs.elements)
         con.register("satcat", inputs.satcat)
+        con.register("constellation_names", run("constellation_names"))
         con.register("objects", run("objects"))
         return {model: run(model) for model in (*DAILY_TABLES, GROWTH)}
 

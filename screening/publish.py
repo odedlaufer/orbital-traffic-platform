@@ -2,7 +2,8 @@
 
 One run writes to its own `screen-*` branch, created from the commit whose catalog it screened:
 
-- `gold/conjunctions/catalog={snapshot}/data.parquet`: every approach within the reported distance;
+- `gold/conjunctions/catalog={snapshot}/data.parquet`: every approach within the reported distance,
+  with the kind of pair (screening/pairs.py);
 - `gold/conjunction_stats/catalog={snapshot}/data.parquet`: passes by look-ahead and kind of pair;
 - `gold/screening_runs/catalog={snapshot}/data.parquet`: one row on inputs, settings and runtime;
 - `_reports/screening/{run_id}.json`: the checks.
@@ -15,7 +16,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import duckdb
@@ -28,10 +28,11 @@ from ingest.bronze import JSON, snapshot_id
 from ingest.lake import put_object
 from ingest.silver import PARQUET, to_parquet
 from screening.engine import Settings
+from screening.pairs import SQL_DIR
 from screening.parallel import Screening
 from validate.checks import CheckResult, Severity, ValidationReport
 
-STATS_SQL = Path(__file__).with_name("sql") / "conjunction_stats.sql"
+STATS_SQL = SQL_DIR / "conjunction_stats.sql"
 CO_ORBITING_KMS = 0.1  # docked or flying in formation, not passing by
 SUBJECT = "conjunctions"
 
@@ -98,12 +99,9 @@ def check_conjunctions(
 # ---------------------------------------------------------------- tables
 
 
-def conjunction_stats(
-    conjunctions: pa.Table, satcat: pa.Table, settings: Settings, run_id: str
-) -> pa.Table:
+def conjunction_stats(conjunctions: pa.Table, settings: Settings, run_id: str) -> pa.Table:
     with duckdb.connect() as con:
         con.register("conjunctions", conjunctions)
-        con.register("satcat", satcat)
         table: pa.Table = con.sql(
             STATS_SQL.read_text(),
             params={
@@ -158,7 +156,7 @@ def publish(
     conjunctions = result.conjunctions.append_column(
         "run_id", pa.array([run_id] * result.conjunctions.num_rows, pa.string())
     )
-    stats = conjunction_stats(result.conjunctions, inputs.satcat, settings, run_id)
+    stats = conjunction_stats(result.conjunctions, settings, run_id)
     report = ValidationReport(
         run_id=run_id,
         base_ref=inputs.commit_id,

@@ -93,6 +93,11 @@ A 10 km radius at 60 s steps, as first written in FR-SCR4, would miss most real 
 The screening uses 30 s steps and sizes the radius from the fastest objects; a straight-line
 estimate of the relative motion then removes nearly all of the pairs it finds (ADR-0009).
 
+**Satellites that steer.** SGP4 assumes that nobody fires a thruster. Within a constellation such as
+Starlink the satellites constantly correct their orbits to keep their distance, so predicted
+passes between two of them become less real with every hour. They are kept apart from the other
+results (ADR-0011).
+
 GP data has no uncertainty (covariance), so this project reports geometry (TCA, miss distance,
 relative speed, element age), not collision probability.
 

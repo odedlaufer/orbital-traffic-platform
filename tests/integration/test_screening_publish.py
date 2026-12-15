@@ -15,6 +15,7 @@ import pytest
 from analytics.population import read_inputs
 from ingest.lake import get_object
 from screening.engine import CONJUNCTION_SCHEMA, Settings
+from screening.pairs import label_pairs
 from screening.parallel import screen
 from screening.publish import publish, table_path
 from screening.run import select_objects
@@ -38,6 +39,7 @@ def test_results_are_merged_only_when_they_pass(repo: lakefs.Repository, tmp_pat
     inputs = read_inputs(repo.ref(source), source)
     settings = Settings(inputs.taken_at, hours=2)
     result = screen(select_objects(inputs), settings, workers=1)
+    result = replace(result, conjunctions=label_pairs(result.conjunctions, inputs.satcat))
 
     published = publish(repo, inputs, settings, result, now=T0)
 
@@ -60,9 +62,8 @@ def test_results_are_merged_only_when_they_pass(repo: lakefs.Repository, tmp_pat
         "primary_age_h": 1.0,
         "secondary_age_h": 1.0,
     }
-    wrong = replace(
-        result, conjunctions=pa.Table.from_pylist([approach], schema=CONJUNCTION_SCHEMA)
-    )
+    found = pa.Table.from_pylist([approach], schema=CONJUNCTION_SCHEMA)
+    wrong = replace(result, conjunctions=label_pairs(found, inputs.satcat))
     blocked = publish(repo, only_one, settings, wrong, now=T0.replace(hour=9))
 
     assert blocked.merge_commit is None
