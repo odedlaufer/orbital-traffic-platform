@@ -6,4 +6,5 @@
 !ingest/
 !validate/
 !analytics/
+!screening/
 **/__pycache__

@@ -15,6 +15,8 @@ dependencies = [
     "numpy>=2.5.5",
     "pyarrow>=26.0.1",
     "pydantic-settings>=2.16.3",
+    "scipy>=1.18",
+    "sgp4>=2.27",
 ]
 
 [dependency-groups]
@@ -25,6 +27,7 @@ dev = [
     "pyarrow-stubs>=20.0.0.20260819",
     "pytest>=9.2.0",
     "ruff>=0.17",
+    "skyfield>=1.54",
 ]
 reports = [
     "altair>=6.3.0",
@@ -74,8 +77,12 @@ max-args = 6  # ingest entry points take keyword-only collaborators (client, rep
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["ingest", "validate", "analytics", "tests"]
+packages = ["ingest", "validate", "analytics", "screening", "tests"]
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["scipy.*", "sgp4.*", "skyfield.*"]  # shipped without type information
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

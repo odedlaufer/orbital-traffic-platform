@@ -74,9 +74,9 @@ A **conjunction** is a close approach between two objects. For each pair it is d
   crossings (two objects at 7.6 km/s in opposite directions)
 
 Screening every pair is an all-pairs problem: 30,000 objects make about 450 million pairs. The
-pipeline cuts it down in stages: drop pairs whose altitude ranges never overlap (shell filter),
-find pairs that come close at sampled times (spatial index), then refine each candidate's TCA
-with a fine search.
+pipeline cuts it down in stages: find pairs that are near each other at sampled times (spatial
+index), drop those that will not come close before the next sample, then compute the TCA of the
+rest exactly.
 
 **Why the sampling step matters.** Positions are sampled at a coarse step Δt. Two objects
 closing at relative speed *v* can pass each other between samples, so at the nearest sample
@@ -90,8 +90,8 @@ coarse stage must therefore be at least that large, not the reported threshold:
 | 120 s | 900 km |
 
 A 10 km radius at 60 s steps, as first written in FR-SCR4, would miss most real encounters.
-Phase 3 sizes the coarse radius from *v·Δt/2* (or uses relative-motion interpolation) and
-BM-4 measures the trade-off between step, radius, runtime and recall (Q4, ADR-004).
+The screening uses 30 s steps and sizes the radius from the fastest objects; a straight-line
+estimate of the relative motion then removes nearly all of the pairs it finds (ADR-0009).
 
 GP data has no uncertainty (covariance), so this project reports geometry (TCA, miss distance,
 relative speed, element age), not collision probability.

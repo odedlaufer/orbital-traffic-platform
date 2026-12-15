@@ -20,6 +20,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-ins
 COPY ingest ./ingest
 COPY validate ./validate
 COPY analytics ./analytics
+COPY screening ./screening
 
 # Source state (rate limits, blocks) lives in /app/data, bind-mounted from the host's data/.
 RUN useradd --uid 10001 --no-create-home pipeline && mkdir -p /app/data && chown pipeline /app/data
