@@ -243,7 +243,11 @@ def ingest_satcat(
     written = write_bronze(branch, outcome, run_id, "celestrak")
     satcat = write_satcat(branch, outcome)
     commit = branch.commit(
-        message=f"ingest(satcat): {satcat.rows} objects",
+        message=(
+            f"ingest(satcat): {satcat.rows} objects"
+            if satcat.path
+            else "ingest(satcat): unreadable payload"
+        ),
         metadata={
             "run_id": run_id,
             "source": "satcat",
@@ -266,7 +270,9 @@ def ingest_satcat(
             partitions=[satcat.path],
             rows_in=satcat.rows,
             rows_added=satcat.rows - satcat.previous_rows,
-        ),
+        )
+        if satcat.path
+        else None,
         quarantined_rows=satcat.rejected,
         quarantine_paths=[satcat.quarantine_path] if satcat.quarantine_path else [],
         replayed=[f.group for f in replayed],

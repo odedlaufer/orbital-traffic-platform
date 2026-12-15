@@ -12,9 +12,10 @@ import pytest
 
 from ingest.celestrak import CelesTrakClient, StateStore
 from ingest.lake import get_object
+from ingest.landing import Landing
 from ingest.run import RunStatus, ingest_satcat
 from ingest.satcat import SATCAT_SCHEMA, SILVER_SATCAT_PATH
-from ingest.silver import from_parquet
+from ingest.silver import QUARANTINE_SCHEMA, from_parquet
 from tests.test_satcat import DEBRIS, ISS, SIX_DIGIT, csv
 from validate.events import CatalogMerged, Emitted
 from validate.publish import audit_and_publish
@@ -85,6 +86,42 @@ def test_shrinking_satcat_is_blocked(repo: lakefs.Repository, tmp_path: Path) ->
     assert not result.merged
     failed = {r.check for r in result.report.blocking_failures}
     assert failed == {"DQ-01", "DQ-09"}
+    main_rows = from_parquet(get_object(repo.branch("main"), SILVER_SATCAT_PATH), SATCAT_SCHEMA)
+    assert main_rows.num_rows == 3
+
+
+def test_unreadable_satcat_is_blocked_and_the_next_day_recovers(
+    repo: lakefs.Repository, tmp_path: Path
+) -> None:
+    clock = Clock()
+    landing = Landing(tmp_path / "landing")
+    satcat = client(
+        tmp_path, clock, [csv(ISS, SIX_DIGIT), b"<html>busy</html>", csv(ISS, SIX_DIGIT, DEBRIS)]
+    )
+    first = ingest_satcat(client=satcat, repo=repo, now=clock, landing=landing)
+    assert first.branch is not None
+    assert audit_and_publish(repo, first.branch, now=T0).merged
+
+    clock.current += timedelta(days=1, minutes=5)
+    broken = ingest_satcat(client=satcat, repo=repo, now=clock, landing=landing)
+    assert broken.branch is not None
+    assert broken.silver is None
+    [path] = broken.quarantine_paths
+    [row] = from_parquet(
+        get_object(repo.branch(broken.branch), path), QUARANTINE_SCHEMA
+    ).to_pylist()
+    assert (row["record_index"], row["raw"]) == (-1, None)
+    assert row["reason"].startswith("payload: not a SATCAT CSV")
+    result = audit_and_publish(repo, broken.branch, now=clock.current)
+    assert not result.merged
+    assert [r.check for r in result.report.blocking_failures] == ["DQ-01"]
+    assert landing.pending("satcat") == [], "a bad download must not be replayed forever"
+
+    clock.current += timedelta(days=1, minutes=5)
+    recovered = ingest_satcat(client=satcat, repo=repo, now=clock, landing=landing)
+    assert recovered.branch is not None
+    assert recovered.replayed == []
+    assert audit_and_publish(repo, recovered.branch, now=clock.current).merged
     main_rows = from_parquet(get_object(repo.branch("main"), SILVER_SATCAT_PATH), SATCAT_SCHEMA)
     assert main_rows.num_rows == 3
 

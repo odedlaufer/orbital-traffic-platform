@@ -7,8 +7,9 @@ Rules enforced here, not left to the caller:
 - `gp` at most once per hour, and never sent at minute :00 or :59 (the client waits until :01).
 - Any refusal (401/403/429, other 4xx, a failed login, or an error object in a 200 response)
   blocks the source until a human runs `unblock`; nothing retries it.
-- Server errors (5xx) and network failures raise `TransientError`; a 5xx still counts as this
-  hour's `gp` attempt, so a retry waits for the next window.
+- Server errors (5xx, at login too) and network failures raise `TransientError`. The `gp` attempt
+  is recorded before the query is sent, so a query that fails or times out still counts as this
+  hour's attempt and a retry waits for the next window.
 
 Credentials come from `.env` (`SPACETRACK_IDENTITY`, `SPACETRACK_PASSWORD`, ENG-3). Raw records
 stay in the local lake (ADR-005).
@@ -121,6 +122,8 @@ class SpaceTrackClient:
                 "password": self.settings.password.get_secret_value(),
             },
         )
+        if response.status_code >= HTTP_SERVER_ERROR:
+            raise TransientError(f"Space-Track login: server error HTTP {response.status_code}")
         failed = response.status_code != HTTP_OK or "failed" in response.text.lower()
         if failed:
             self._block(f"login failed (HTTP {response.status_code})")
@@ -132,11 +135,12 @@ class SpaceTrackClient:
 
     def _query_gp(self, state: GroupState) -> FetchOutcome:
         attempted_at = self.now()
+        attempted = state.model_copy(update={"last_attempt_at": attempted_at, "last_status": None})
+        # Recorded first: Space-Track counts a query even if we never see the answer.
+        self.store.put(GP_SUBJECT, attempted)
         response = self._send("GET", GP_QUERY)
         status = response.status_code
-        attempted = state.model_copy(
-            update={"last_attempt_at": attempted_at, "last_status": status}
-        )
+        attempted = attempted.model_copy(update={"last_status": status})
 
         if status >= HTTP_SERVER_ERROR:
             self.store.put(GP_SUBJECT, attempted)

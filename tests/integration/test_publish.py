@@ -145,6 +145,29 @@ def test_half_the_objects_missing_is_blocked_and_main_untouched(
     assert stored["passed"] is False
 
 
+def test_reentry_of_a_six_digit_object_does_not_block(
+    repo: lakefs.Repository, tmp_path: Path
+) -> None:
+    clock = Clock()
+    full = records()
+    gone = full[0]["NORAD_CAT_ID"]
+    fake = client(
+        tmp_path, clock, {"g": [json.dumps(full).encode(), json.dumps(full[1:]).encode()]}
+    )
+    first = ingest_gp(["g"], client=fake, repo=repo, now=clock)
+    assert first.branch is not None
+    assert audit_and_publish(repo, first.branch, now=clock.current).merged
+
+    clock.current += timedelta(hours=2)
+    second = ingest_gp(["g"], client=fake, repo=repo, now=clock)
+    assert second.branch is not None
+    result = audit_and_publish(repo, second.branch, now=clock.current)
+
+    assert result.merged, result.blocked_reason
+    [dq09] = [r for r in result.report.warnings if r.check == "DQ-09"]
+    assert dq09.detail.endswith(f"missing: {gone}")
+
+
 def test_impossible_orbit_is_quarantined_and_merge_proceeds(
     repo: lakefs.Repository, tmp_path: Path
 ) -> None:  # CH-3
