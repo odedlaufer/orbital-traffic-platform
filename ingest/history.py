@@ -63,7 +63,7 @@ BOUNDARIES = (
     date(2026, 12, 1),
 )
 OBJECTS_PER_QUERY = 50
-LEO_MAX_PERIGEE_KM = 2_000.0
+LEO_MAX_ALTITUDE_KM = 2_000.0
 
 STATIONS = (25544, 48274)  # ISS (ZARYA), CSS (TIANHE)
 DEBRIS_CLOUDS = ("FENGYUN 1C DEB", "COSMOS 2251 DEB", "IRIDIUM 33 DEB", "COSMOS 1408 DEB")
@@ -87,6 +87,8 @@ class SampleObject:
 def select_sample(satcat: pa.Table) -> list[SampleObject]:
     """Pick up to 500 LEO objects in fixed cohorts, spread evenly over perigee altitude.
 
+    The whole orbit must be in LEO: an object on a transfer orbit has a low perigee but spends most
+    of its time far above the atmosphere, so its decay cannot be compared by altitude band.
     Deterministic for a given SATCAT. Except for the re-entered cohort, objects were launched
     before the window and are still in orbit, so each has the full two years of history.
     """
@@ -97,7 +99,8 @@ def select_sample(satcat: pa.Table) -> list[SampleObject]:
         if row["launch_date"] is not None
         and row["launch_date"] < start
         and row["perigee_km"] is not None
-        and row["perigee_km"] < LEO_MAX_PERIGEE_KM
+        and row["apogee_km"] is not None
+        and row["apogee_km"] < LEO_MAX_ALTITUDE_KM
         and row["orbit_center"] in (None, "EA")
     ]
     in_orbit = [row for row in leo if row["decay_date"] is None]
