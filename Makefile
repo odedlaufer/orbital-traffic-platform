@@ -105,6 +105,11 @@ publish: .env ## Audit an ingest branch and merge it to main if it passes: make 
 pipeline: .env ## Ingest, then audit and publish that branch: make pipeline [SOURCE=spacetrack|satcat|history]
 	uv run --frozen python -m validate.pipeline $(SOURCE) $(GROUPS)
 
+.PHONY: population
+
+population: .env ## Population tables for the newest catalog snapshot (FR-AN1)
+	uv run --frozen python -m analytics.population
+
 .PHONY: history-sample history-plan history-download
 
 history-sample: .env ## Pick the GP history sample from SATCAT on main (once, then commit it)

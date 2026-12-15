@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Pipeline image: the ingest and validate modules with their locked runtime dependencies.
+# Pipeline image: the ingest, validate and analytics modules with their locked runtime dependencies.
 # Kestra runs one module per task, e.g. `ingest.run spacetrack` (ENTRYPOINT is `python -m`).
 FROM ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
 
@@ -19,6 +19,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-ins
 
 COPY ingest ./ingest
 COPY validate ./validate
+COPY analytics ./analytics
 
 # Source state (rate limits, blocks) lives in /app/data, bind-mounted from the host's data/.
 RUN useradd --uid 10001 --no-create-home pipeline && mkdir -p /app/data && chown pipeline /app/data
