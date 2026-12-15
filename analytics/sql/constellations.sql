@@ -1,23 +1,8 @@
--- Large constellations, matched by the start of the SATCAT name.
-WITH prefixes (prefix, constellation) AS (
-    VALUES
-        ('STARLINK', 'Starlink'),
-        ('ONEWEB', 'OneWeb'),
-        ('QIANFAN', 'Qianfan'),
-        ('HULIANWANG', 'Guowang'),
-        ('KUIPER', 'Amazon Kuiper'),
-        ('FLOCK', 'Planet Flock'),
-        ('LEMUR', 'Spire Lemur'),
-        ('IRIDIUM', 'Iridium'),
-        ('GLOBALSTAR', 'Globalstar'),
-        ('JILIN', 'Jilin'),
-        ('YAOGAN', 'Yaogan'),
-        ('ICEYE', 'ICEYE')
-),
-payloads AS (
+-- Satellites per constellation (constellation_names.sql).
+WITH payloads AS (
     SELECT coalesce(p.constellation, 'Other') AS constellation, o.active_payload
     FROM objects AS o
-    LEFT JOIN prefixes AS p ON starts_with(o.object_name, p.prefix)
+    LEFT JOIN constellation_names AS p ON starts_with(o.object_name, p.prefix)
     WHERE o.object_type = 'PAY'
 )
 SELECT

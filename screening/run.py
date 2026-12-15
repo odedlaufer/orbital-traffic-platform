@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -19,6 +20,7 @@ import pyarrow.compute as pc
 from analytics.population import AnalyticsError, Inputs, read_inputs
 from ingest.lake import LakeSettings, ensure_repository, make_client
 from screening.engine import Settings
+from screening.pairs import label_pairs
 from screening.parallel import Screening, screen
 from screening.publish import CO_ORBITING_KMS, Published, publish
 
@@ -57,8 +59,13 @@ def print_screening(result: Screening, settings: Settings, inputs: Inputs) -> No
         f"  {rows.num_rows} approaches within {settings.report_km:g} km: {passing.num_rows} "
         f"passing, {rows.num_rows - passing.num_rows} flying together"
     )
-    for limit in (1.0, 0.1):
-        count = passing.filter(pc.less(passing.column("miss_km"), pa.scalar(limit))).num_rows
+    counted = passing.filter(pc.is_null(passing.column("constellation")))
+    print(
+        f"  {passing.num_rows - counted.num_rows} of the passes are within one constellation and "
+        "not counted below: its satellites steer, SGP4 assumes they do not (ADR-0011)"
+    )
+    for limit in (settings.report_km, 1.0, 0.1):
+        count = counted.filter(pc.less_equal(counted.column("miss_km"), pa.scalar(limit))).num_rows
         print(f"  {count} passing within {limit:g} km")
     names = dict(
         zip(
@@ -68,7 +75,7 @@ def print_screening(result: Screening, settings: Settings, inputs: Inputs) -> No
         )
     )
     print("  closest passes (analytical, not for operational use):")
-    for row in passing.slice(0, SHOWN).to_pylist():
+    for row in counted.slice(0, SHOWN).to_pylist():
         one, other = row["primary_id"], row["secondary_id"]
         print(
             f"    {row['tca']:%m-%d %H:%M:%S} {row['miss_km'] * 1000:6.0f} m "
@@ -112,6 +119,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     settings = Settings(start=inputs.taken_at, hours=args.hours or HORIZON_HOURS)
     result = screen(select_objects(inputs), settings, args.workers)
+    result = replace(result, conjunctions=label_pairs(result.conjunctions, inputs.satcat))
     print_screening(result, settings, inputs)
     if args.hours:
         print("  not published: --hours is for trying things out")

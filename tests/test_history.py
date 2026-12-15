@@ -46,7 +46,7 @@ from tests.test_spacetrack import Clock, FakeSpaceTrack
 NOW = datetime(2026, 12, 15, 8, 30, tzinfo=UTC)
 
 
-def obj(norad_id: int, name: str = "SAT", **overrides: Any) -> dict[str, Any]:
+def obj(norad_id: int, name: str | None = "SAT", **overrides: Any) -> dict[str, Any]:
     row: dict[str, Any] = dict.fromkeys(SATCAT_SCHEMA.names)
     row |= {
         "norad_id": norad_id,

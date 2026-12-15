@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -23,7 +24,8 @@ from screening.engine import (
     Settings,
     deduplicate,
 )
-from screening.parallel import screen, split
+from screening.pairs import label_pairs
+from screening.parallel import Screening, screen, split
 from screening.publish import check_conjunctions, conjunction_stats
 from screening.run import print_screening, select_objects
 from tests.factories import omm_record
@@ -230,6 +232,7 @@ def test_summary_separates_passes_from_formations(capsys: pytest.CaptureFixture[
     settings = Settings(inputs.taken_at, hours=2)
 
     result = screen(table, settings, workers=1)
+    result = replace(result, conjunctions=label_pairs(result.conjunctions, inputs.satcat))
     print_screening(result, settings, inputs)
 
     output = capsys.readouterr().out
@@ -308,31 +311,85 @@ class TestChecks:
         assert "1 pairs in the wrong order" in self.failed((2, 1, 1.0, 1.0, 10.0))["DQ-11"]
 
 
-def test_breakdown_by_look_ahead_and_kind_of_pair() -> None:
+def labelled(conjunctions: pa.Table) -> pa.Table:
     metadata = satcat(
         obj(1, "STARLINK-1"),
         obj(2, "STARLINK-2"),
-        obj(3, "ONEWEB-1"),
-        obj(4, "FENGYUN 1C DEB", object_type="DEB"),
+        obj(3, "STARLINK-3", ops_status_code="-"),
+        obj(4, "ONEWEB-1"),
+        obj(5, "ONEWEB-2"),
+        obj(6, "LEMUR-2-A"),
+        obj(7, "LEMUR-2-B"),
+        obj(8, "FENGYUN 1C DEB", object_type="DEB", ops_status_code=None),
+        obj(9, "SL-8 R/B", object_type="R/B", ops_status_code="+"),
+        obj(10, None),
     )
-    conjunctions = passes(
-        (1, 2, 1.0, 0.5, 7.0),
-        (1, 2, 11.9, 3.0, 7.0),
-        (1, 2, 12.1, 3.0, 7.0),
-        (1, 3, 1.0, 3.0, 7.0),
-        (3, 4, 71.0, 0.9, 7.0),
-        (4, 99, 1.0, 3.0, 7.0),  # 99 is not in SATCAT yet
-        (1, 2, 2.0, 0.1, 0.01),  # flying together
+    return label_pairs(conjunctions, metadata)
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "kind", "constellation"),
+    [
+        (1, 2, "within Starlink", "Starlink"),
+        (4, 5, "within OneWeb", "OneWeb"),
+        (1, 4, "Starlink / other active", None),
+        (1, 3, "Starlink / uncontrolled", None),  # 3 no longer works: a real risk
+        (6, 7, "other active / other active", None),  # no fixed places in the constellation
+        (4, 8, "other active / uncontrolled", None),
+        (8, 9, "uncontrolled / uncontrolled", None),
+        (1, 10, "Starlink / other active", None),
+        (8, 99, "uncontrolled / uncontrolled", None),  # 99 is not in SATCAT yet
+    ],
+)
+def test_kind_of_pair(one: int, other: int, kind: str, constellation: str | None) -> None:
+    [row] = labelled(passes((one, other, 1.0, 0.5, 7.0))).to_pylist()
+
+    assert (row["pair_kind"], row["constellation"]) == (kind, constellation)
+
+
+def test_labels_leave_the_approaches_as_they_were() -> None:
+    before = passes((1, 2, 1.0, 0.5, 7.0), (1, 8, 2.0, 4.0, 7.0), (1, 8, 3.0, 4.0, 7.0))
+
+    after = labelled(before)
+
+    assert after.select(before.schema.names).equals(before)
+    assert labelled(passes()).num_rows == 0
+
+
+def test_breakdown_by_look_ahead_and_kind_of_pair() -> None:
+    conjunctions = labelled(
+        passes(
+            (1, 2, 1.0, 0.5, 7.0),
+            (1, 2, 11.9, 3.0, 7.0),
+            (1, 2, 12.1, 3.0, 7.0),
+            (1, 4, 1.0, 3.0, 7.0),
+            (4, 8, 71.0, 0.9, 7.0),
+            (1, 2, 2.0, 0.1, 0.01),  # flying together
+        )
     )
 
-    rows = conjunction_stats(conjunctions, metadata, Settings(START), "r").to_pylist()
+    rows = conjunction_stats(conjunctions, Settings(START), "r").to_pylist()
 
     assert {
         (r["from_hour"], r["pair_kind"]): (r["passes"], r["passes_within_1km"]) for r in rows
     } == {
-        (0, "Starlink / Starlink"): (2, 1),
-        (12, "Starlink / Starlink"): (1, 0),
-        (0, "other satellite / Starlink"): (1, 0),
-        (60, "other satellite / debris"): (1, 1),
-        (0, "debris / debris"): (1, 0),
+        (0, "within Starlink"): (2, 1),
+        (12, "within Starlink"): (1, 0),
+        (0, "Starlink / other active"): (1, 0),
+        (60, "other active / uncontrolled"): (1, 1),
     }
+
+
+def test_passes_within_a_constellation_are_not_listed(capsys: pytest.CaptureFixture[str]) -> None:
+    found = labelled(passes((1, 2, 1.0, 0.05, 7.0), (1, 3, 2.0, 0.06, 7.0), (4, 8, 2.0, 5.0, 7.0)))
+    result = Screening(found, Counts(), objects=10, workers=1, seconds=1.0)
+    names = satcat(obj(1, "STARLINK-1"), obj(2, "STARLINK-2"), obj(3, "STARLINK-3"))
+    inputs = Inputs("c", "20261215T080000Z", "x", elements(record(1)), names)
+
+    print_screening(result, Settings(START), inputs)
+
+    output = capsys.readouterr().out
+    assert "1 of the passes are within one constellation" in output
+    assert "  2 passing within 5 km\n  1 passing within 1 km\n  1 passing within 0.1 km" in output
+    assert "1 STARLINK-1 / 3 STARLINK-3" in output
+    assert "1 STARLINK-1 / 2 STARLINK-2" not in output
