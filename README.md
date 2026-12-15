@@ -1,19 +1,103 @@
 # Orbital Traffic & Space Weather Platform
 
-Space situational awareness data platform built on public orbital data. It ingests the full
-public satellite catalog (OMM, 6-digit-safe), versions every snapshot with lakeFS, screens
-every LEO pair for close approaches 72 h ahead with Ray, validates the results against
-CelesTrak SOCRATES, and links orbital decay to real-time space weather.
+More than 32,000 tracked objects orbit the Earth, and over half of the working satellites belong to
+one company. This platform downloads the full public catalog every two hours, checks it, versions it
+like code, and predicts every close approach in low Earth orbit for the next 72 hours, on one laptop.
 
-> **Status:** early development (Phase 0 — setup).
->
 > Results are analytical only and must not be used for operational collision avoidance.
+
+## Results
+
+From the catalog of 2026-12-15:
+
+- **Every pair of 29,877 objects screened 72 hours ahead in 36 seconds.** Comparing all pairs at every
+  step would take 53 hours on one core ([benchmarks](docs/benchmarks.md)).
+- **Public orbits cannot reliably predict passes between two Starlinks.** They steer to keep their
+  distance, and the orbit model does not know it: their predicted passes grow from 11,792 to 40,334 per
+  12 hours over the three days. Passes within a constellation are therefore reported separately
+  ([ADR-0011](docs/adr/0011-passes-within-a-constellation.md)).
+- **90,164 other passes within 5 km, 3,565 of them within 1 km.** That is 4.0%, the share expected if
+  objects pass each other at random, and it stays level over the three days.
+- **16,952 working satellites, two thirds of them Starlinks.** 1,660 objects already have a 6-digit
+  catalog number, which the old TLE format cannot hold; this platform never uses TLE.
+
+## How it works
+
+```mermaid
+flowchart LR
+    ST[Space-Track<br>catalog, every 2 h] --> B
+    CT[CelesTrak<br>SATCAT, daily] --> B
+    subgraph lake [lakeFS on SeaweedFS]
+        B[ingest branch] --> C{checks}
+        C -- pass --> M[main]
+        C -- fail --> K[branch is kept,<br>main unchanged]
+        S[screening branch] --> D{checks}
+        D -- pass --> M
+    end
+    M -- catalog.merged on NATS --> R[screening<br>Ray, k-d tree, SGP4]
+    R --> S
+    M --> P[population analytics<br>DuckDB] --> Q[report<br>Quarto]
+```
+
+1. **Ingest.** Kestra downloads the catalog within the limits of the sources and writes it to its own
+   lakeFS branch.
+2. **Check and publish.** Great Expectations and orbit physics checks decide whether the branch is
+   merged. Readers of `main` never see an unchecked or half-written catalog.
+3. **Screen.** The merge sends an event that starts the screening. Positions come from SGP4, a k-d tree
+   finds pairs that could meet, and SGP4 gives the exact moment and distance of each closest approach.
+   The result is checked and merged the same way.
+4. **Analyse.** DuckDB models describe who and what is in orbit; the report is built from them.
+
+How the screening was tested: constructed encounters with a known time and distance, a second-by-second
+search of 30 minutes of a made-up catalog that found the same 3,986 approaches, SGP4 positions compared
+with Skyfield, and a worker killed in the middle of a run without changing the result.
+
+## Status
+
+| Part | State |
+| --- | --- |
+| Catalog ingestion, checks, versioning | Done, runs every 2 hours |
+| Two years of orbit history for 463 objects | Done |
+| Population analytics and report | Done |
+| Conjunction screening and benchmarks | Done, runs after every new catalog |
+| Space weather, manoeuvres and orbital decay | Next |
+| Validation against CelesTrak SOCRATES | Planned |
+| API and 3D globe | Planned |
+
+## Run it
+
+Needs Docker, [uv](https://docs.astral.sh/uv/) and a free
+[Space-Track account](https://www.space-track.org/auth/createAccount).
+
+```bash
+make setup                      # locked Python environment
+make env                        # .env with random local secrets
+```
+
+Add `SPACETRACK_IDENTITY` and `SPACETRACK_PASSWORD` to `.env`, then:
+
+```bash
+make up                         # start the platform
+make pipeline SOURCE=satcat     # object names, types and owners
+make pipeline                   # the catalog: ingest, check, merge
+make screen                     # close approaches for the next 72 hours
+make report-preview             # population report in the browser
+```
+
+After that Kestra keeps everything up to date; its UI is on <http://localhost:8080>. `make help` lists
+all commands, `make check` runs the linters, strict type checks and unit tests.
+
+## Documentation
+
+- [Orbital primer](docs/orbital-primer.md): orbits, SGP4 and close approaches for software people
+- [Decisions](docs/adr/README.md): what was chosen, what was rejected, and why
+- [Benchmarks](docs/benchmarks.md)
+- [Data sources](docs/data-sources.md): rate limits and how the code keeps them
 
 ## Data use
 
-Orbital data from [CelesTrak](https://celestrak.org) and [Space-Track.org](https://www.space-track.org);
-space weather from [NOAA SWPC](https://www.swpc.noaa.gov). Raw Space-Track element sets are
-never redistributed; only derived results are published.
+Orbital data from [CelesTrak](https://celestrak.org) and [Space-Track.org](https://www.space-track.org).
+Raw Space-Track element sets are never redistributed; only derived results are published.
 
 ## License
 

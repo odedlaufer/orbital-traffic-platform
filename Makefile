@@ -120,7 +120,7 @@ screen: .env ## Screen the newest catalog 72 h ahead and publish: [WORKERS=all] 
 benchmark: .env ## Time the screening on the newest catalog, about 15 min: [ONLY=BM-1]
 	uv run --frozen python -m screening.benchmark $(if $(ONLY),--only $(ONLY),)
 
-.PHONY: report-data report report-preview report-publish
+.PHONY: report-data report report-preview report-publish doc-images
 
 QUARTO := uv run --frozen --group reports quarto
 
@@ -132,6 +132,9 @@ report: ## Build the static reports into reports/_site
 
 report-preview: ## Open the reports in the browser and rebuild them on change
 	$(QUARTO) preview reports
+
+doc-images: ## Draw the charts of the documents in docs/images from reports/data
+	uv run --frozen --group reports python reports/images.py
 
 report-publish: ## Publish the committed reports to the public gh-pages branch
 	@git diff --quiet HEAD -- reports || { echo "commit the changes in reports/ first"; exit 1; }

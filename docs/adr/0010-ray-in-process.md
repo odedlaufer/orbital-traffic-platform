@@ -40,7 +40,7 @@ The screening starts a local Ray instance, uses it and stops it.
 ## Consequences
 
 - The same 72 hours took 36 seconds on 14 workers of the laptop, 5.4 times faster than one core.
-  The exact curve is measured in BM-2.
+  The curve is in the [benchmarks](../benchmarks.md): beyond 8 workers there is little to gain.
 - The `screening` flow starts it in a container after every `catalog.merged` event (FR-SCR1), with
   4 workers. A catalog of 29,385 objects then needs about 1.7 GB of memory.
 - There is no Ray dashboard between runs. `gold/screening_runs` keeps runtime, workers and counts

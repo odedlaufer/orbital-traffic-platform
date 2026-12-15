@@ -1,0 +1,68 @@
+# Screening benchmarks
+
+Measured on 2026-12-15 with `make benchmark` on an Apple M4 Pro (14 cores), for the real catalog of
+that day: 29,877 objects in low Earth orbit, 72 hours ahead in 30-second steps. The raw numbers are
+in [`reports/data/benchmarks.csv`](../reports/data/benchmarks.csv). Every variant of BM-2 and BM-3
+gave exactly the same approaches.
+
+## BM-1: finding the pairs worth checking
+
+Comparing every pair at every step would take **53 hours** on one core. The k-d tree does it in
+**2.5 minutes**, 1,276 times faster, and missed none of the candidates in the steps where both ran.
+
+| Method | One core | Pairs compared | Faster |
+| --- | --- | --- | --- |
+| All pairs | 52.8 h | 3,856 billion | 1 x |
+| Only pairs whose altitude ranges overlap | 23.2 h | 1,102 billion | 2.3 x |
+| Altitude ranges and k-d tree | 143 s | 453 million | 1,327 x |
+| **k-d tree (used)** | 149 s | 855 million | 1,276 x |
+
+Times are scaled from 2 steps (the first two rows) or 60 steps (the others) to all 8,641, and leave
+out the propagation and the final refinement, which are the same for all four. The altitude filter
+saves 4% on top of the tree. That is not worth a margin that has to be right, so it is not used
+(ADR-0009).
+
+## BM-2: workers
+
+![Speed-up by number of workers: 206 s with 1, 106 s with 2, 57 s with 4, 39 s with 8 and 36 s with 14 workers](images/screening-speed-up.svg)
+
+| Workers | Runtime | Faster | Memory of the largest worker |
+| --- | --- | --- | --- |
+| 1 | 206 s | 1.0 x | - |
+| 2 | 106 s | 1.9 x | 608 MB |
+| 4 | 57 s | 3.6 x | 592 MB |
+| 8 | 39 s | 5.3 x | 592 MB |
+| 14 | 36 s | 5.7 x | 535 MB |
+
+Up to 4 workers the result is close to perfect: about 7 seconds, such as starting Ray and merging
+the results, do not get shorter. Beyond that the cores slow each other down, and only 10 of the 14
+are fast ones. The automatic runs use 4 workers: 57 seconds, with the laptop still free for other
+work. The target in the requirements was 30 minutes.
+
+## BM-3: size of a Ray task
+
+| Hours per task | Tasks | Runtime |
+| --- | --- | --- |
+| 1 | 73 | 37 s |
+| **2 (used)** | 37 | 36 s |
+| 6 | 13 | 35 s |
+| 24 | 4 | 74 s |
+
+Between 1 and 6 hours it makes no difference. With 24 hours there are only three full tasks and a
+last one of a single step, so most cores have nothing to do. Shorter tasks lose less work when a
+worker dies.
+
+## BM-5: size of the catalog
+
+12 hours on one core, for random samples of the catalog.
+
+| Objects | Runtime | Pairs from the tree |
+| --- | --- | --- |
+| 5,000 | 3.5 s | 3.7 million |
+| 10,000 | 8.1 s | 15.3 million |
+| 20,000 | 19.4 s | 63.1 million |
+| 29,877 | 32.9 s | 142.5 million |
+
+Six times as many objects take nine times as long. Comparing all pairs would take 36 times as long.
+
+BM-4, the step size against the approaches that SOCRATES reports, follows with the validation.
