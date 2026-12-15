@@ -62,7 +62,9 @@ def rows(repo: lakefs.Repository, path: str) -> list[dict[str, Any]]:
     return table
 
 
-def test_snapshot_is_analysed_once_and_merged(repo: lakefs.Repository, tmp_path: Path) -> None:
+def test_snapshot_is_analysed_once_and_merged(
+    repo: lakefs.Repository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with pytest.raises(AnalyticsError, match="needs a merged"):
         analyse_population(repo)
     publish_catalog(repo, tmp_path, T0, 25544, 31141, 100123)
@@ -80,6 +82,9 @@ def test_snapshot_is_analysed_once_and_merged(repo: lakefs.Repository, tmp_path:
     assert rows(repo, "gold/catalog_growth/data.parquet")[-1]["year"] == 2026
 
     assert analyse_population(repo, now=T0).merge_commit is None
+    with monkeypatch.context() as changed_sql:
+        changed_sql.setattr("analytics.population.model_version", lambda: "changed")
+        assert analyse_population(repo, now=T0 + timedelta(hours=1)).merge_commit is not None
 
     # A later snapshot of the same day replaces that day's tables. Object 31141 is gone from the
     # feed but its element set is still in silver.

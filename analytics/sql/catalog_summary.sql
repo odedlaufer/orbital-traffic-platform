@@ -12,5 +12,6 @@ SELECT
      WHERE decay_date IS NULL AND coalesce(orbit_center, 'EA') = 'EA') AS satcat_in_orbit,
     $gp_snapshot::VARCHAR AS gp_snapshot,
     $satcat_snapshot::VARCHAR AS satcat_snapshot,
-    $source_commit::VARCHAR AS source_commit
+    $source_commit::VARCHAR AS source_commit,
+    $model_version::VARCHAR AS model_version
 FROM objects
