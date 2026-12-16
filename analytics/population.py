@@ -31,17 +31,17 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from analytics.publish import publish_tables
 from ingest.bronze import (
     BRONZE_SATCAT_PREFIX,
     latest_bronze_path,
     latest_object,
     sha256_hex,
-    snapshot_id,
 )
-from ingest.lake import LakeSettings, ensure_repository, get_object, make_client, put_object
+from ingest.lake import LakeSettings, ensure_repository, get_object, make_client
 from ingest.omm import SCHEMA
 from ingest.satcat import ACTIVE_STATUS_CODES, SATCAT_SCHEMA, SILVER_SATCAT_PATH
-from ingest.silver import PARQUET, SILVER_GP_PREFIX, from_parquet, partition_path, to_parquet
+from ingest.silver import SILVER_GP_PREFIX, from_parquet, partition_path
 from ingest.spacetrack import GP_SUBJECT
 from validate.checks import catalog_numbers
 from validate.physics import validate_physics
@@ -225,22 +225,16 @@ def analyse_population(
     if already_analysed(ref, inputs):
         return PopulationRun(tables, None)
 
-    run_id = f"analytics-{snapshot_id(now or datetime.now(UTC))}"
-    branch = repo.branch(run_id).create(source_reference=commit_id)
-    put_object(branch, GP_DERIVED_PATH, to_parquet(inputs.elements), PARQUET)
-    for name, table in tables.items():
-        put_object(branch, table_path(name, inputs.day), to_parquet(table), PARQUET)
-    metadata = {
-        "run_id": run_id,
-        "source_commit": commit_id,
-        "gp_snapshot": inputs.gp_snapshot,
-        "satcat_snapshot": inputs.satcat_snapshot,
-    }
-    branch.commit(message=f"analytics(population): {inputs.day}", metadata=metadata)
-    merge_commit = branch.merge_into(
-        main, message=f"publish({run_id}): population {inputs.day}", metadata=metadata
+    files = {table_path(name, inputs.day): table for name, table in tables.items()}
+    merge_commit = publish_tables(
+        repo,
+        commit_id,
+        {GP_DERIVED_PATH: inputs.elements} | files,
+        f"population {inputs.day}",
+        metadata={"gp_snapshot": inputs.gp_snapshot, "satcat_snapshot": inputs.satcat_snapshot},
+        now=now,
+        default_branch=default_branch,
     )
-    branch.delete()
     return PopulationRun(tables, merge_commit)
 
 

@@ -179,7 +179,8 @@ def test_history_is_loaded_once_however_often_it_runs(store: Store, tmp_path: Pa
 
     with httpx.Client(transport=httpx.MockTransport(answer)) as http:
         for _ in range(2):
-            lines = list(load(store, http, datetime(2026, 12, 15, tzinfo=UTC), tmp_path))
+            loaded = list(load(store, http, datetime(2026, 12, 15, tzinfo=UTC), tmp_path))
+    lines = [line for line, worked in loaded if worked]
     store.settle()
 
     assert len(lines) == 12
@@ -197,6 +198,22 @@ def test_history_is_loaded_once_however_often_it_runs(store: Store, tmp_path: Pa
         "  2024: 2",
         "strongest: 2024-05-10 00h Kp 9.00, 2024-05-11 00h Kp 9.00, 2026-12-15 09h Kp 3.67",
     ]
+
+
+def test_source_that_is_down_does_not_stop_the_other(store: Store, tmp_path: Path) -> None:
+    requests: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.host)
+        if request.url.host == "kp.gfz.de":
+            return httpx.Response(200, text=KP_FILE)
+        raise httpx.ConnectError("No route to host")
+
+    with httpx.Client(transport=httpx.MockTransport(answer)) as http:
+        loaded = list(load(store, http, datetime(2026, 12, 15, tzinfo=UTC), tmp_path))
+
+    assert [worked for _, worked in loaded] == [True, False]
+    assert len(requests) == 2, "asked once, not for every year"
 
 
 def test_tables_of_an_older_version_get_the_new_columns(store: Store) -> None:

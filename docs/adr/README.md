@@ -16,3 +16,4 @@ File name: `NNNN-short-title.md`. Status: `Proposed`, `Accepted`, `Superseded by
 | [0010](0010-ray-in-process.md) | Ray starts with the screening job, not as a service | Accepted |
 | [0011](0011-passes-within-a-constellation.md) | Passes within a constellation are reported separately | Accepted |
 | [0012](0012-space-weather-stream.md) | Space weather stream: two small services, one message per row | Accepted |
+| [0013](0013-storm-impact-method.md) | Measuring how storms pull objects down | Accepted |
