@@ -105,6 +105,11 @@ publish: .env ## Audit an ingest branch and merge it to main if it passes: make 
 pipeline: .env ## Ingest, then audit and publish that branch: make pipeline [SOURCE=spacetrack|satcat|history]
 	uv run --frozen python -m validate.pipeline $(SOURCE) $(GROUPS)
 
+.PHONY: storm-impact
+
+storm-impact: .env ## How much faster objects sink during storms, from history and Kp (FR-AN4)
+	uv run --frozen python -m analytics.decay
+
 .PHONY: population
 
 population: .env ## Population tables for the newest catalog snapshot (FR-AN1)

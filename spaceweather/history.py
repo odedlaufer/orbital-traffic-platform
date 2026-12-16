@@ -149,12 +149,26 @@ def _time(words: list[str], layout: str, hours: float) -> datetime:
 # ---------------------------------------------------------------- load
 
 
-def load(store: Store, http: httpx.Client, now: datetime, root: Path = ROOT) -> Iterator[str]:
-    """Download what changed and upsert it; yields one line of text per file."""
+def load(
+    store: Store, http: httpx.Client, now: datetime, root: Path = ROOT
+) -> Iterator[tuple[str, bool]]:
+    """Download what changed and upsert it; yields one line of text per file and whether it worked.
+
+    A source that does not answer is not asked again for its other files; the other source is.
+    """
     store.create_tables()
     years = range(START.year, now.year + 1)
+    unreachable: set[str] = set()
     for url in (KP_URL, *(OMNI_URL.format(year=year) for year in years)):
-        path, new = download(http, url, root)
+        host = httpx.URL(url).host
+        if host in unreachable:
+            continue
+        try:
+            path, new = download(http, url, root)
+        except (TransientError, SourceRefusedError) as exc:
+            unreachable.add(host)
+            yield f"{host} skipped: {exc}", False
+            continue
         text = path.read_text(encoding="utf-8", errors="replace")
         parsed = parse_kp(text) if url == KP_URL else parse_omni(text)
         published_at = datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat()
@@ -164,7 +178,8 @@ def load(store: Store, http: httpx.Client, now: datetime, root: Path = ROOT) -> 
         refused = f", {parsed.rejected} rejected" if parsed.rejected else ""
         yield (
             f"{path.name:26s} {'new      ' if new else 'unchanged'} "
-            f"{len(parsed.rows):6d} rows{refused}{last}"
+            f"{len(parsed.rows):6d} rows{refused}{last}",
+            True,
         )
 
 
@@ -190,19 +205,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv
     )
     store = Store()
+    complete = True
     try:
         with httpx.Client(timeout=120.0, follow_redirects=False) as http:
-            for line in load(store, http, datetime.now(UTC)):
+            for line, worked in load(store, http, datetime.now(UTC)):
                 print(line, flush=True)
+                complete &= worked
     except httpx.TransportError as exc:
         print(f"QuestDB: {exc}\nis the platform running? (make up)", file=sys.stderr)
         return 1
-    except (TransientError, SourceRefusedError, FileFormatError) as exc:
+    except FileFormatError as exc:
         print(f"stopped: {exc}", file=sys.stderr)
         return 1
     store.settle()
     print("\n".join(summary(store)))
-    return 0
+    if not complete:
+        print("not complete: run it again later, files that are here stay here", file=sys.stderr)
+    return 0 if complete else 1
 
 
 if __name__ == "__main__":

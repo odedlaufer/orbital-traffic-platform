@@ -79,10 +79,14 @@ def health(store: Store) -> list[str]:
         parts = ", ".join(f"{row['source']} {_share(row['minutes'])}" for row in sources)
         lines.append(f"{name:18s} {_share(total['minutes'])} of 24 h ({parts or 'no rows'})")
         [delay] = store.query(
-            "SELECT approx_percentile(datediff('s', published_at, stored_at), 0.95) AS p95 "
+            "SELECT approx_percentile(datediff('s', published_at, stored_at), 0.5) AS p50, "
+            "approx_percentile(datediff('s', published_at, stored_at), 0.95) AS p95 "
             f"FROM {table} WHERE {SETTLED}"
         )
-        lines.append(f"{'':18s} {_number(delay['p95'])} s from SWPC to QuestDB (95% of rows)")
+        lines.append(
+            f"{'':18s} from SWPC to QuestDB: {_number(delay['p50'])} s for half of the rows, "
+            f"{_number(delay['p95'])} s for 95%"
+        )
     return lines
 
 
