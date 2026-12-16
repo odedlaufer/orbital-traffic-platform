@@ -8,7 +8,7 @@ like code, and predicts every close approach in low Earth orbit for the next 72 
 
 ## Results
 
-From the catalog of 2026-12-15:
+From the catalog of 2026-12-15 and the history since December 2024:
 
 - **Every pair of 29,877 objects screened 72 hours ahead in 36 seconds.** Comparing all pairs at every
   step would take 53 hours on one core ([benchmarks](docs/benchmarks.md)).
@@ -20,6 +20,13 @@ From the catalog of 2026-12-15:
   objects pass each other at random, and it stays level over the three days.
 - **16,952 working satellites, two thirds of them Starlinks.** 1,660 objects already have a 6-digit
   catalog number, which the old TLE format cannot hold; this platform never uses TLE.
+
+- **Strong solar storms make debris sink up to 1.5 times as fast.** From 86 storms in two years of orbits,
+  each object compared with itself on calm days: 1.48 times as fast at 600 to 700 km in the first three
+  days of a strong storm (95% range 1.14 to 1.74), and no measurable effect in minor storms. The same
+  calculation on calm days gives 1.03 ([ADR-0013](docs/adr/0013-storm-impact-method.md)).
+
+![Debris at 700 to 800 km sinks fastest on the first day of a strong storm and is back to normal within days](docs/images/storm-response.svg)
 
 ## How it works
 
@@ -65,7 +72,8 @@ with Skyfield, and a worker killed in the middle of a run without changing the r
 | Population analytics and report | Done |
 | Conjunction screening and benchmarks | Done, runs after every new catalog |
 | Live space weather, and its history since 2016 | Done, runs every minute |
-| Storms, manoeuvres and orbital decay | Next |
+| Effect of solar storms on orbits | Done |
+| Manoeuvre detection | Next |
 | Validation against CelesTrak SOCRATES | Planned |
 | API and 3D globe | Planned |
 

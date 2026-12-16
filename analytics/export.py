@@ -22,6 +22,7 @@ from ingest.bronze import latest_object
 from ingest.lake import LakeSettings, ensure_repository, get_object, make_client
 
 REPORT_DATA = Path("reports/data")
+STORM_TABLES = ("storms", "storm_impact", "storm_response")  # from `make storm-impact`
 
 
 def read_newest(ref: lakefs.Reference, table: str) -> pa.Table:
@@ -33,8 +34,14 @@ def read_newest(ref: lakefs.Reference, table: str) -> pa.Table:
 
 
 def export(ref: lakefs.Reference, folder: Path = REPORT_DATA) -> list[Path]:
-    """Write one CSV per table; nothing is written unless every table can be read."""
+    """Write one CSV per table; nothing is written unless the population tables can be read.
+
+    The storm tables need the two-year history. Without them the committed files stay as they are.
+    """
     tables = {name: read_newest(ref, name) for name in (*DAILY_TABLES, GROWTH)}
+    for name in STORM_TABLES:
+        if ref.object(f"gold/{name}/data.parquet").exists():
+            tables[name] = read_newest(ref, name)
     folder.mkdir(parents=True, exist_ok=True)
     paths: list[Path] = []
     for name, table in tables.items():

@@ -27,7 +27,7 @@ from analytics.storms import PERIOD, KpValue, find_storms
 from validate.physics import EARTH_RADIUS_KM, MU_KM3_S2, SECONDS_PER_DAY
 
 START = datetime(2025, 1, 1, tzinfo=UTC)
-DAYS = 300
+DAYS = 420
 EFFECT = {5.0: 1.2, 6.0: 1.5, 8.0: 2.2}  # how much faster objects sink for 3 days
 
 
@@ -39,7 +39,7 @@ def kp_values(*storms: tuple[int, float], days: int = DAYS) -> list[KpValue]:
     return [KpValue(START + number * PERIOD, kp) for number, kp in enumerate(values)]
 
 
-STORMS = [(day, [5.0, 6.0, 8.0][number % 3]) for number, day in enumerate(range(20, 280, 12))]
+STORMS = [(day, [5.0, 6.0, 8.0][number % 3]) for number, day in enumerate(range(20, 400, 12))]
 
 
 def mean_motion(sma_km: np.ndarray) -> np.ndarray:

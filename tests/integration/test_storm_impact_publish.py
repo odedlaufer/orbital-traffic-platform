@@ -42,7 +42,7 @@ def filled(repo: lakefs.Repository) -> lakefs.Repository:
             columns.append(pa.array([0] * elements.num_rows, field.type))
     branch = repo.branch("fill").create(source_reference="main")
     history = pa.table(columns, schema=SCHEMA)
-    assert len(split_by_month(history)) == 10
+    assert len(split_by_month(history)) == 14
     upsert_history(branch, history)
     satcat = pa.Table.from_pylist(
         [obj(n, "DEB", object_type="DEB") for n in range(1, 7)], schema=SATCAT_SCHEMA
