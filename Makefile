@@ -115,10 +115,13 @@ population: .env ## Population tables for the newest catalog snapshot (FR-AN1)
 screen: .env ## Screen the newest catalog 72 h ahead and publish: [WORKERS=all] [HOURS=n prints only]
 	uv run --frozen python -m screening.run $(if $(HOURS),--hours $(HOURS),) $(if $(WORKERS),--workers $(WORKERS),)
 
-.PHONY: space-weather
+.PHONY: space-weather space-weather-history
 
 space-weather: ## Current solar wind, Kp and alerts, and how complete the last 24 hours are
 	uv run --frozen python -m spaceweather.status
+
+space-weather-history: ## Load Kp and hourly solar wind since 2016, only what changed
+	uv run --frozen python -m spaceweather.history
 
 .PHONY: benchmark
 

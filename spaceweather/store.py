@@ -27,7 +27,12 @@ SCHEMA: Mapping[str, tuple[str, str]] = {  # columns after ts and source, partit
         f"bt DOUBLE, bx_gsm DOUBLE, by_gsm DOUBLE, bz_gsm DOUBLE, {_WIND}",
         "MONTH",
     ),
-    "kp_index": (f"kp DOUBLE, stations INT, {_WRITTEN}", "YEAR"),
+    "solar_wind_hourly": (
+        "speed DOUBLE, density DOUBLE, temperature DOUBLE, bt DOUBLE, bz_gsm DOUBLE, dst DOUBLE, "
+        f"{_WRITTEN}",
+        "YEAR",
+    ),
+    "kp_index": (f"kp DOUBLE, stations INT, definitive BOOLEAN, {_WRITTEN}", "YEAR"),
     "sw_alerts": (f"message VARCHAR, {_WRITTEN}", "YEAR"),
 }
 
@@ -60,12 +65,23 @@ class Store:
         return [dict(zip(names, row, strict=True)) for row in body.get("dataset", [])]
 
     def create_tables(self) -> None:
+        """Create the tables, or add the columns that an older version did not have."""
         for name, (columns, partition) in SCHEMA.items():
             self.query(
                 f"CREATE TABLE IF NOT EXISTS {self.table(name)} "
                 f"(ts TIMESTAMP, source SYMBOL, {columns}) TIMESTAMP(ts) "
                 f"PARTITION BY {partition} WAL DEDUP UPSERT KEYS(ts, source)"
             )
+            found = self.query(f"SHOW COLUMNS FROM {self.table(name)}")
+            existing = {row["column"] for row in found}
+            for column in columns.split(", "):
+                if column.split()[0] not in existing:
+                    self.query(f"ALTER TABLE {self.table(name)} ADD COLUMN IF NOT EXISTS {column}")
+
+    def settle(self) -> None:
+        """Wait until everything written so far is visible to queries."""
+        for name in SCHEMA:
+            self.query(f"SELECT wait_wal_table('{self.table(name)}')")
 
     def write(self, rows: Iterable[tuple[str, Row]]) -> None:
         """Upsert (table, row) pairs; returns once QuestDB has them on disk."""

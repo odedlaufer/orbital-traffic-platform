@@ -64,8 +64,8 @@ with Skyfield, and a worker killed in the middle of a run without changing the r
 | Two years of orbit history for 463 objects | Done |
 | Population analytics and report | Done |
 | Conjunction screening and benchmarks | Done, runs after every new catalog |
-| Live space weather | Done, runs every minute |
-| Space weather history, manoeuvres and orbital decay | Next |
+| Live space weather, and its history since 2016 | Done, runs every minute |
+| Storms, manoeuvres and orbital decay | Next |
 | Validation against CelesTrak SOCRATES | Planned |
 | API and 3D globe | Planned |
 
@@ -86,7 +86,8 @@ make up                         # start the platform
 make pipeline SOURCE=satcat     # object names, types and owners
 make pipeline                   # the catalog: ingest, check, merge
 make screen                     # close approaches for the next 72 hours
-make space-weather              # current solar wind, Kp and alerts
+make space-weather-history      # Kp and hourly solar wind since 2016
+make space-weather              # current solar wind, Kp, alerts and gaps
 make report-preview             # population report in the browser
 ```
 
@@ -103,7 +104,9 @@ all commands, `make check` runs the linters, strict type checks and unit tests.
 ## Data use
 
 Orbital data from [CelesTrak](https://celestrak.org) and [Space-Track.org](https://www.space-track.org),
-space weather from [NOAA SWPC](https://www.swpc.noaa.gov).
+space weather from [NOAA SWPC](https://www.swpc.noaa.gov), the Kp index from
+[GFZ Potsdam](https://kp.gfz.de) ([Matzka et al. 2021](https://doi.org/10.5880/Kp.0001), CC BY 4.0) and
+hourly solar wind from [NASA SPDF](https://omniweb.gsfc.nasa.gov) (OMNI2).
 Raw Space-Track element sets are never redistributed; only derived results are published.
 
 ## License

@@ -10,12 +10,15 @@ from typing import Any
 
 import httpx
 
+from spaceweather.gaps import coverage
 from spaceweather.store import Store
 
 MINUTES_PER_DAY = 1_440
 SETTLED = "ts >= dateadd('m', -1445, now()) AND ts < dateadd('m', -5, now())"  # a day, 5 min ago
 STORM_KP = 5
 STRONGEST_KP = 9
+LONG_GAP = 5  # minutes
+SHOWN_GAPS = 5
 
 
 def storm_level(kp: float) -> str:
@@ -83,6 +86,23 @@ def health(store: Store) -> list[str]:
     return lines
 
 
+def past_week(store: Store, now: datetime) -> list[str]:
+    """Share of minutes per day, and the gaps worth knowing about."""
+    lines = []
+    for name in ("solar_wind_plasma", "solar_wind_mag"):
+        found = coverage(store, name, now)
+        days = ", ".join(f"{day:%m-%d} {share:.1%}" for day, share in found.days.items())
+        lines.append(f"{name:18s} {days or 'no rows'}")
+        long = sorted(
+            (gap for gap in found.gaps if gap.minutes >= LONG_GAP), key=lambda gap: -gap.minutes
+        )
+        lines += [
+            f"{'':18s} gap {gap.start:%m-%d %H:%M} to {gap.end:%m-%d %H:%M} ({gap.minutes} min)"
+            for gap in long[:SHOWN_GAPS]
+        ]
+    return lines
+
+
 def _share(minutes: int) -> str:
     return f"{minutes / MINUTES_PER_DAY:.1%}"
 
@@ -93,7 +113,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     store = Store()
     try:
-        lines = [*current(store, datetime.now(UTC)), "", *health(store)]
+        now = datetime.now(UTC)
+        week = past_week(store, now)
+        lines = [*current(store, now), "", *health(store), "", "last 7 days:", *week]
     except (httpx.TransportError, RuntimeError) as exc:
         print(f"{exc}\nis the platform running? (make up)", file=sys.stderr)
         return 1
