@@ -1,4 +1,4 @@
-"""Storm impact from history in lakeFS and Kp in QuestDB to merged gold tables."""
+"""Storm impact and manoeuvres: from the history in lakeFS to merged gold tables."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from analytics.decay import run
+from analytics.manoeuvres import run as find_manoeuvres
 from analytics.population import AnalyticsError
 from ingest.history_lake import split_by_month, upsert_history
 from ingest.lake import get_object, put_object
@@ -74,3 +75,14 @@ def test_tables_are_merged_once(filled: lakefs.Repository, store: Store) -> None
     [strong] = [row for row in impact if row["storm_level"] == "G3 or more"]
     assert strong["factor"] == pytest.approx(2.2, abs=0.1)
     assert {b.id for b in filled.branches(prefix="analytics-")} == set()
+
+
+def test_manoeuvres_are_merged_once(filled: lakefs.Repository) -> None:
+    first = find_manoeuvres(filled)
+    again = find_manoeuvres(filled)
+
+    assert first.merge_commit == filled.branch("main").head.get_commit().id
+    assert again.merge_commit is None
+    assert first.check.passed
+    [debris] = first.tables["manoeuvre_quality"].to_pylist()
+    assert (debris["object_group"], debris["objects"]) == ("debris", 6)

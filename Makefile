@@ -110,6 +110,11 @@ pipeline: .env ## Ingest, then audit and publish that branch: make pipeline [SOU
 storm-impact: .env ## How much faster objects sink during storms, from history and Kp (FR-AN4)
 	uv run --frozen python -m analytics.decay
 
+.PHONY: manoeuvres
+
+manoeuvres: .env ## Find manoeuvres in the orbit history, debris as a test for false alarms (FR-AN2)
+	uv run --frozen python -m analytics.manoeuvres
+
 .PHONY: population
 
 population: .env ## Population tables for the newest catalog snapshot (FR-AN1)

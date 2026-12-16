@@ -60,18 +60,15 @@ def storm_image(response: pd.DataFrame, band_km: int = 700) -> alt.LayerChart:
             "row": range(len(LEVELS) - 1),
         }
     )
-    key = (
-        alt.Chart(names)
-        .mark_text(align="right", fontWeight="bold")
-        .encode(
-            x=alt.datum(10),
-            y=alt.Y("row:O", axis=None, scale=alt.Scale(range=[8, 68])),
-            text="name:N",
-            color=level_color(),
-        )
+    key = alt.Chart(names).encode(
+        x=alt.datum(10),
+        y=alt.Y("row:O", axis=None, scale=alt.Scale(range=[8, 68])),
+        text="name:N",
     )
+    style = {"align": "right", "fontWeight": "bold"}
+    behind = key.mark_text(**style, stroke="#ffffff", strokeWidth=6)  # hides the grid line
     return (
-        alt.layer(chart, key)
+        alt.layer(chart, behind, key.mark_text(**style).encode(color=level_color()))
         .resolve_scale(y="independent")
         .properties(width=560, height=320, padding=12)
     )
