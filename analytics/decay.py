@@ -440,7 +440,7 @@ def analyse(
 def read_history(ref: lakefs.Reference) -> pa.Table:
     tables = [
         from_parquet(get_object(ref, item.path), SCHEMA).select(
-            ["norad_id", "epoch", "mean_motion", "eccentricity"]
+            ["norad_id", "epoch", "mean_motion", "eccentricity", "inclination"]
         )
         for item in ref.objects(prefix=f"{SILVER_HISTORY_PREFIX}/")
     ]

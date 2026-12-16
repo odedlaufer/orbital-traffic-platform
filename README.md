@@ -73,8 +73,8 @@ with Skyfield, and a worker killed in the middle of a run without changing the r
 | Conjunction screening and benchmarks | Done, runs after every new catalog |
 | Live space weather, and its history since 2016 | Done, runs every minute |
 | Effect of solar storms on orbits | Done |
-| Manoeuvre detection | Next |
-| Validation against CelesTrak SOCRATES | Planned |
+| Manoeuvre detection | Done |
+| Validation against CelesTrak SOCRATES | Next |
 | API and 3D globe | Planned |
 
 ## Run it
