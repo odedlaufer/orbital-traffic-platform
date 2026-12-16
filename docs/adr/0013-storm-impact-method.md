@@ -28,6 +28,9 @@ altitude over two years, and the noise of the element sets.
   same atmosphere, so they are not independent; storms are.
 - **Control:** the same calculation on calm stretches of 3 days. It must give 1, and it is published
   with the results.
+- **At least 10 storms and 5 objects** per result. The number of storms was added after the first run
+  on real data: it had printed factors for 400 to 500 km that rested on one to five storms and five
+  objects, some of them about to re-enter.
 - Altitude bands where objects lose less than 0.5 m per calm day are left out; there the noise is
   larger than the loss.
 
@@ -40,6 +43,22 @@ On made-up catalogs of 175 objects over two years, with noise, a 27-day solar cy
 speed up the loss by 1.2, 1.5 and 2.2, it finds about 1.15, 1.45 and 2.05 between 400 and 700 km, and
 0.97 to 1.03 for the control. It is slightly low, because element sets are half a day apart and blur
 the edges of a storm. So the results are rather too small than too large.
+
+## First result
+
+With the history from December 2024 to November 2026, 86 storms and 180 objects, the first 3 days of a
+storm of level G3 or more gave (95% interval in brackets):
+
+| Altitude | G3 or more | G1 | Control |
+| --- | --- | --- | --- |
+| 500–600 km | 1.23 (0.90 to 1.62) | 1.03 | 1.04 |
+| 600–700 km | 1.48 (1.14 to 1.74) | 1.00 | 1.03 |
+| 700–800 km | 1.40 (1.08 to 1.70) | 0.97 | 1.04 |
+| 800–1000 km | 1.22 (1.04 to 1.39) | 0.99 | 1.06 |
+
+The loss is highest in the first 24 hours (1.5 to 1.8) and close to normal after two to three days, so
+3 days was longer than needed. The window stays as it was decided; a shorter one chosen now would be
+fitted to this result.
 
 ## Alternatives considered
 

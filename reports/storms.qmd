@@ -1,0 +1,133 @@
+---
+title: "What a solar storm does to orbits"
+pagetitle: "What a solar storm does to orbits"
+---
+
+```{python}
+import pandas as pd
+import charts as c
+
+storms = c.load("storms")
+impact = c.load("storm_impact")
+response = c.load("storm_response")
+
+storms["start"] = pd.to_datetime(storms.start)
+storms["end"] = pd.to_datetime(storms.end)
+strong = impact[impact.storm_level == "G3 or more"]
+weak = impact[impact.storm_level == "G1"]
+calm = impact[impact.storm_level == "calm days"]
+first_day = response[(response.storm_level == "G3 or more") & (response.day == 0)]
+best = impact.loc[impact[impact.storm_level == "all storms"].objects.idxmax()].band_km
+best_strong = strong[strong.band_km == best].iloc[0]
+unclear = strong[strong.factor_low <= 1]
+doubt = (
+    f"; for strong storms that is the case at {' and '.join(unclear.band_km.map(c.band_name))}"
+    if len(unclear) else ""
+)
+
+
+def span(values, digits=1):
+    low, high = f"{values.min():.{digits}f}", f"{values.max():.{digits}f}"
+    return low if low == high else f"{low} to {high}"
+
+
+def month(moment):
+    return f"{moment:%B %Y}"
+```
+
+When a burst of solar wind hits the Earth, the upper atmosphere heats up and expands. Debris and old
+rocket bodies cannot steer, so they show what happens next: they fly through denser air and sink
+faster. These are `{python} f"{len(storms)}"` storms between `{python} month(storms.start.min())` and
+`{python} month(storms.start.max())`, measured on public orbit data.
+
+```{python}
+c.raw_html(c.lead_figures([
+    (f"{span(strong.factor)}×", "as fast in the first three days of a strong storm, depending on altitude"),
+    (f"{span(first_day.factor)}×", "as fast on the first day alone"),
+    (f"{span(weak.factor)}×", "in minor storms: no effect that can be measured"),
+    (f"{calm.factor.mean():.2f}×", "for the same calculation on calm days, which should give 1"),
+]))
+```
+
+## The pull is strongest on the first day
+
+```{python}
+c.level_legend(first=1)
+```
+
+```{python}
+c.show(
+    c.storm_response_chart(response, best),
+    "Line chart: how many times as fast objects sink, from five days before to ten days after a storm begins",
+)
+```
+
+[Debris and rocket bodies at `{python} c.band_name(best)`, the altitude with the most objects in the
+sample. Day 0 is the first 24 hours of a storm. The shaded area is the 95% range for strong storms.
+Orbits are fitted to several days of tracking, which blurs the start.]{.note}
+
+```{python}
+curve = response[(response.band_km == best) & response.storm_level.isin(c.LEVELS[1:])]
+curve = curve.pivot(index="day", columns="storm_level", values="factor").round(2).reset_index()
+curve["day"] = curve["day"].map("{:+d}".format)
+curve.columns.name = None
+c.raw_html(c.data_table(curve.rename(columns={"day": "Day"})))
+```
+
+## Strong storms stand out, minor ones do not
+
+```{python}
+c.level_legend()
+```
+
+```{python}
+c.show(
+    c.storm_impact_chart(impact),
+    "Dot chart with 95% ranges: how many times as fast objects sink in the first three days, by altitude and storm level",
+)
+```
+
+[First three days of a storm against calm days near it, for the same objects. Where a line crosses 1,
+the data does not rule out that nothing happened`{python} doubt`.]{.note}
+
+```{python}
+table = impact[impact.storm_level.isin(c.LEVELS)].copy()
+table["Altitude"] = table.band_km.map(c.band_name)
+table["95% range"] = [f"{low:.2f} to {high:.2f}" for low, high in zip(table.factor_low, table.factor_high)]
+table["Calm day"] = [f"{-value:.1f} m" for value in table.calm_m_per_day]
+table["Storm day"] = [f"{-value:.1f} m" for value in table.storm_m_per_day]
+table["Times as fast"] = table.factor.map("{:.2f}".format)
+columns = {"storm_level": "Storms", "storms": "Number", "objects": "Objects"}
+order = ["Altitude", "Storms", "Number", "Objects", "Calm day", "Storm day", "Times as fast", "95% range"]
+c.raw_html(c.data_table(table.rename(columns=columns)[order]))
+```
+
+## The strongest storms
+
+```{python}
+top = storms.sort_values(["max_kp", "start"], ascending=[False, True]).head(8)
+c.raw_html(c.data_table(pd.DataFrame({
+    "Began (UTC)": [f"{s.day} {s:%b} {s.year}, {s:%H:%M}" for s in top.start],
+    "Lasted": [f"{(e - s).total_seconds() / 3600:.0f} h" for s, e in zip(top.start, top.end)],
+    "Strongest Kp": top.max_kp.map("{:.2f}".format),
+    "NOAA level": top.level,
+}), collapsed=False))
+```
+
+[Kp measures how disturbed the Earth's magnetic field is, from 0 to 9. A storm starts at 5.]{.note}
+
+## How it was measured
+
+- **Same object, close in time.** Each object is compared with itself on calm days up to 15 days before
+  and after. That keeps the slow changes of solar activity and altitude out of the result.
+- **Control.** The same calculation on calm days gives `{python} span(calm.factor, 2)`. A factor
+  that small in a storm would therefore mean nothing.
+- **Ranges.** They come from drawing the storms again at random, because all objects in one storm see the
+  same atmosphere.
+- **Decided in advance.** The window of three days was fixed before looking at the data. The first day
+  alone shows a larger effect, but it was not the number to be tested. The rule that at least ten storms
+  are needed was added afterwards: the first run had printed a result for 400 to 500 km from only a few
+  storms and five objects.
+- **Limits.** The sample has about `{python} f"{int(best_strong.objects)}"` objects at
+  `{python} c.band_name(best)` and fewer elsewhere. The measured factors are rather too small than too
+  large, because orbit data is smoothed over days.

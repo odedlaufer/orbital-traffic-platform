@@ -7,7 +7,16 @@ from pathlib import Path
 import altair as alt
 import pandas as pd
 import vl_convert
-from charts import BLUE, INK, MUTED, load
+from charts import (
+    BLUE,
+    INK,
+    LEVEL_NAMES,
+    LEVELS,
+    MUTED,
+    level_color,
+    load,
+    storm_response_chart,
+)
 
 IMAGES = Path(__file__).parents[1] / "docs" / "images"
 
@@ -41,10 +50,42 @@ def speed_up_chart(benchmarks: pd.DataFrame) -> alt.LayerChart:
     ).properties(width=560, height=340, padding=12)
 
 
+def storm_image(response: pd.DataFrame, band_km: int = 700) -> alt.LayerChart:
+    """The chart of the storm page, with names in the picture instead of an HTML legend."""
+    chart = storm_response_chart(response, band_km)
+    names = pd.DataFrame(
+        {
+            "storm_level": LEVELS[:0:-1],
+            "name": LEVEL_NAMES[:0:-1],
+            "row": range(len(LEVELS) - 1),
+        }
+    )
+    key = (
+        alt.Chart(names)
+        .mark_text(align="right", fontWeight="bold")
+        .encode(
+            x=alt.datum(10),
+            y=alt.Y("row:O", axis=None, scale=alt.Scale(range=[8, 68])),
+            text="name:N",
+            color=level_color(),
+        )
+    )
+    return (
+        alt.layer(chart, key)
+        .resolve_scale(y="independent")
+        .properties(width=560, height=320, padding=12)
+    )
+
+
 def main() -> None:
     IMAGES.mkdir(exist_ok=True)
-    svg = vl_convert.vegalite_to_svg(speed_up_chart(load("benchmarks")).to_json())
-    (IMAGES / "screening-speed-up.svg").write_text(svg.rstrip() + "\n")
+    charts = {
+        "screening-speed-up": speed_up_chart(load("benchmarks")),
+        "storm-response": storm_image(load("storm_response")),
+    }
+    for name, chart in charts.items():
+        svg = vl_convert.vegalite_to_svg(chart.to_json())
+        (IMAGES / f"{name}.svg").write_text(svg.rstrip() + "\n")
 
 
 if __name__ == "__main__":

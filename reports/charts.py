@@ -34,6 +34,11 @@ OWNERS = {
     "SKOR": "South Korea",
     "UNK": "Unknown",
 }
+# Ordered by strength: one hue, light to dark.
+LEVELS = ["calm days", "G1", "G2", "G3 or more"]
+LEVEL_COLORS = [GRAY, "#8fbcf0", BLUE, "#0b3a75"]
+LEVEL_NAMES = ["Calm days (control)", "G1, minor storm", "G2, moderate", "G3 or more, strong"]
+TIMES_AS_FAST = "Times as fast as on a calm day"
 COUNT_AXIS = alt.Axis(format=",.0f", tickCount=5)
 _chart_ids = itertools.count(1)
 
@@ -100,9 +105,18 @@ def class_color() -> alt.Color:
 
 
 def class_legend() -> Markdown:
+    return _legend(CLASSES, CLASS_COLORS)
+
+
+def level_legend(first: int = 0) -> Markdown:
+    """Storm levels; `first=1` leaves out the control."""
+    return _legend(LEVEL_NAMES[first:], LEVEL_COLORS[first:])
+
+
+def _legend(names: list[str], colors: list[str]) -> Markdown:
     items = "".join(
         f'<span><i style="background:{color}"></i>{name}</span>'
-        for name, color in zip(CLASSES, CLASS_COLORS, strict=True)
+        for name, color in zip(names, colors, strict=True)
     )
     return raw_html(f'<div class="legend">{items}</div>')
 
@@ -243,6 +257,84 @@ def owner_chart(population: pd.DataFrame, top: int = 8) -> alt.LayerChart:
         height=alt.Step(28),
         padding={"left": 0, "right": 50, "top": 5, "bottom": 5},
     )
+
+
+def level_color() -> alt.Color:
+    return alt.Color(
+        "storm_level:N", scale=alt.Scale(domain=LEVELS, range=LEVEL_COLORS), legend=None
+    )
+
+
+def band_name(band_km: int) -> str:
+    return f"{band_km}\u2013{1000 if band_km == 800 else band_km + 100} km"  # noqa: PLR2004
+
+
+def storm_tooltip() -> list[alt.Tooltip]:
+    return [
+        alt.Tooltip("storm_level:N", title="Storms"),
+        alt.Tooltip("factor:Q", title="Times as fast", format=".2f"),
+        alt.Tooltip("factor_low:Q", title="95% range from", format=".2f"),
+        alt.Tooltip("factor_high:Q", title="to", format=".2f"),
+        alt.Tooltip("storms:Q", title="Number of storms"),
+    ]
+
+
+def storm_response_chart(response: pd.DataFrame, band_km: int) -> alt.LayerChart:
+    """Times as fast as on a calm day, per day around the start of a storm."""
+    frame = response[(response.band_km == band_km) & response.storm_level.isin(LEVELS[1:])]
+    strong = frame[frame.storm_level == LEVELS[-1]]
+    x = alt.X(
+        "day:Q",
+        title="Days since the storm began",
+        axis=alt.Axis(
+            values=list(range(-4, 11, 2)),
+            labelExpr="datum.value == 0 ? '0' : format(datum.value, '+d')",
+        ),
+        scale=alt.Scale(domain=[-5, 10], nice=False),
+    )
+    y = alt.Y("factor:Q", title=TIMES_AS_FAST, axis=alt.Axis(tickCount=5))
+    calm = alt.Chart(pd.DataFrame({"factor": [1]})).mark_rule(color=MUTED, strokeDash=[4, 4])
+    return (
+        alt.Chart(strong)
+        .mark_area(color=LEVEL_COLORS[-1], opacity=0.12)
+        .encode(x=x, y=alt.Y("factor_low:Q", title=TIMES_AS_FAST), y2="factor_high:Q")
+        + calm.encode(y="factor:Q")
+        + alt.Chart(frame).mark_line(strokeWidth=2).encode(x=x, y=y, color=level_color())
+        + alt.Chart(frame)
+        .mark_point(filled=True, size=55, opacity=1)
+        .encode(
+            x=x,
+            y=y,
+            color=level_color(),
+            tooltip=[alt.Tooltip("day:Q", title="Day", format="+d"), *storm_tooltip()],
+        )
+    ).properties(width="container", height=320)
+
+
+def storm_impact_chart(impact: pd.DataFrame) -> alt.LayerChart:
+    """Factor with its 95% range per altitude band and storm level."""
+    frame = impact[impact.storm_level.isin(LEVELS)].copy()
+    frame["band"] = frame.band_km.map(band_name)
+    base = alt.Chart(frame).encode(
+        y=alt.Y("band:N", title=None, sort=None, scale=alt.Scale(paddingInner=0.25)),
+        yOffset=alt.YOffset("storm_level:N", sort=LEVELS, scale=alt.Scale(domain=LEVELS)),
+        color=level_color(),
+        tooltip=[alt.Tooltip("band:N", title="Altitude"), *storm_tooltip()],
+    )
+    x = alt.X(
+        "factor:Q",
+        title=TIMES_AS_FAST,
+        scale=alt.Scale(zero=False),
+        axis=alt.Axis(format=".1f", tickMinStep=0.2, tickCount=6),
+    )
+    one = alt.Chart(pd.DataFrame({"factor": [1]})).mark_rule(color=MUTED, strokeDash=[4, 4])
+    return (
+        one.encode(x=x)
+        + base.mark_rule(strokeWidth=2).encode(
+            x=alt.X("factor_low:Q", title=TIMES_AS_FAST), x2="factor_high:Q"
+        )
+        + base.mark_point(filled=True, size=70, opacity=1).encode(x=x)
+    ).properties(width="container", height=alt.Step(18))
 
 
 def lead_figures(figures: list[tuple[str, str]]) -> str:

@@ -12,11 +12,14 @@ website:
     left:
       - text: Population
         href: index.qmd
+      - text: Storms
+        href: storms.qmd
     right:
       - text: Source code
         href: https://github.com/odedlaufer/orbital-traffic-platform
   page-footer: >
     Orbital data: CelesTrak and Space-Track.org (18th/19th Space Defense Squadron).
+    Kp index: GFZ Potsdam (CC BY 4.0).
     Analytical results, not for operational use.
 
 format:

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -57,6 +57,7 @@ MIN_BASELINE_DAYS = 5
 CALM_KP = 4.0
 DAYS_AROUND = (-5, 11)
 MIN_OBJECTS = 5
+MIN_STORMS = 10  # fewer say nothing about the next one
 MIN_LOSS_M = 0.5  # per day; a factor of less than this is noise
 RESAMPLES = 2_000
 SEED = 20_261_216
@@ -322,35 +323,46 @@ _RESPONSE_FIELDS: list[pa.Field[Any]] = [
     pa.field("day", pa.int64()),  # 0: first 24 hours of the storm
     pa.field("storms", pa.int64()),
     pa.field("factor", pa.float64()),
+    pa.field("factor_low", pa.float64()),
+    pa.field("factor_high", pa.float64()),
 ]
 RESPONSE_SCHEMA = pa.schema(_RESPONSE_FIELDS)
 
 
 def storm_impact(responses: Sequence[Response]) -> pa.Table:
     rows = []
-    bands = measurable_bands(responses)
-    for level, members in groups(responses).items():
-        for band in bands:
-            events = medians(members, band, lambda r: r.effect)
-            if not events:
-                continue
-            value, low, high = factor(events)
-            rows.append(
-                {
-                    "band_km": band,
-                    "storm_level": level,
-                    "storms": len(events),
-                    "objects": int(np.median([event.objects for event in events])),
-                    "calm_m_per_day": float(np.mean([event.baseline for event in events])),
-                    "storm_m_per_day": float(np.mean([event.during for event in events])),
-                    "factor": value,
-                    "factor_low": low,
-                    "factor_high": high,
-                }
-            )
+    for level, members, band in _comparisons(responses):
+        events = medians(members, band, lambda r: r.effect)
+        if len(events) < MIN_STORMS:
+            continue
+        value, low, high = factor(events)
+        rows.append(
+            {
+                "band_km": band,
+                "storm_level": level,
+                "storms": len(events),
+                "objects": int(np.median([event.objects for event in events])),
+                "calm_m_per_day": float(np.mean([event.baseline for event in events])),
+                "storm_m_per_day": float(np.mean([event.during for event in events])),
+                "factor": value,
+                "factor_low": low,
+                "factor_high": high,
+            }
+        )
     return pa.Table.from_pylist(rows, IMPACT_SCHEMA).sort_by(
         [("band_km", "ascending"), ("storm_level", "ascending")]
     )
+
+
+def _comparisons(
+    responses: Sequence[Response],
+) -> Iterator[tuple[str, list[Response], int]]:
+    """(level, events, band) for every band with enough storms and enough loss."""
+    by_level = groups(responses)
+    for band in measurable_bands(responses):
+        if len(medians(by_level[ALL_STORMS], band, lambda r: r.effect)) >= MIN_STORMS:
+            for level, members in by_level.items():
+                yield level, members, band
 
 
 def _on_day(column: int, response: Response) -> Floats:
@@ -360,23 +372,23 @@ def _on_day(column: int, response: Response) -> Floats:
 
 def storm_response(responses: Sequence[Response]) -> pa.Table:
     rows = []
-    bands = measurable_bands(responses)
-    for level, members in groups(responses).items():
-        for band in bands:
-            for column, day in enumerate(range(*DAYS_AROUND)):
-                events = medians(members, band, partial(_on_day, column))
-                if events:
-                    total = sum(event.during for event in events)
-                    share = total / sum(event.baseline for event in events)
-                    rows.append(
-                        {
-                            "band_km": band,
-                            "storm_level": level,
-                            "day": day,
-                            "storms": len(events),
-                            "factor": share,
-                        }
-                    )
+    for level, members, band in _comparisons(responses):
+        for column, day in enumerate(range(*DAYS_AROUND)):
+            events = medians(members, band, partial(_on_day, column))
+            if len(events) < MIN_STORMS:
+                continue
+            value, low, high = factor(events)
+            rows.append(
+                {
+                    "band_km": band,
+                    "storm_level": level,
+                    "day": day,
+                    "storms": len(events),
+                    "factor": value,
+                    "factor_low": low,
+                    "factor_high": high,
+                }
+            )
     return pa.Table.from_pylist(rows, RESPONSE_SCHEMA).sort_by(
         [("band_km", "ascending"), ("storm_level", "ascending"), ("day", "ascending")]
     )
@@ -490,14 +502,16 @@ def print_result(result: Result) -> None:
             f"{row['factor']:.2f} ({row['factor_low']:.2f} to {row['factor_high']:.2f})"
         )
     print("factor per day since the start, storms of G3 or more:")
-    for band in BANDS_KM[:-1]:
-        curve = [
-            f"{row['day']:+d}:{row['factor']:.1f}"
-            for row in result.tables["storm_response"].to_pylist()
-            if row["band_km"] == band and row["storm_level"] == LEVELS["G3"]
-        ]
-        if curve:
-            print(f"  from {band:4d} km  " + " ".join(curve))
+    strong = [
+        row
+        for row in result.tables["storm_response"].to_pylist()
+        if row["storm_level"] == LEVELS["G3"]
+    ]
+    for band in sorted({row["band_km"] for row in strong}):
+        days = {row["day"]: row for row in strong if row["band_km"] == band}
+        curve = " ".join(f"{day:+d}:{row['factor']:.1f}" for day, row in days.items())
+        first = f"first day {days[0]['factor_low']:.2f} to {days[0]['factor_high']:.2f}"
+        print(f"  from {band:4d} km  {curve}  ({first})")
     if result.merge_commit is None:
         print("nothing new: main already has these tables")
     else:
