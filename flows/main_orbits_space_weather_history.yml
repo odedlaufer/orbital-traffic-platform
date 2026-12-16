@@ -1,0 +1,31 @@
+id: space_weather_history
+namespace: orbits
+description: |
+  Refreshes the Kp and solar wind archive once a week (FR-SW4): GFZ replaces preliminary Kp values
+  with definitive ones, and OMNI adds the latest weeks. Files that did not change are not
+  downloaded again; exit code 1 means that a source refused or changed its format.
+
+concurrency:
+  limit: 1
+  behavior: CANCEL
+
+tasks:
+  - id: run
+    type: io.kestra.plugin.scripts.shell.Commands
+    containerImage: otp-pipeline:dev
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      pullPolicy: NEVER
+      networkMode: orbital-traffic-platform_default
+      volumes:
+        - "{{ envs.otp_home }}/data:/app/data"
+    env:
+      QUESTDB_URL: http://questdb:9000
+    commands:
+      - cd /app && python -m spaceweather.history
+
+triggers:
+  - id: weekly
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "23 10 * * 1"
+    timezone: UTC

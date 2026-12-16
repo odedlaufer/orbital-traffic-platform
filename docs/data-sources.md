@@ -14,7 +14,8 @@ and Phase 1+ tests must cover the error paths. Re-check before each phase that a
 | CelesTrak SOCRATES | none | report files | 1 per report cycle (Phase 5, Q1) | Same as GP |
 | Space-Track | free | GP history (OMM), SATCAT | < 30 requests/min and < 300/hour, plus per-class limits below | Back off on 429; never retry in a loop |
 | NOAA SWPC | none | 1-minute solar wind, Kp, alerts | 1 request per product per minute | Skip the cycle; retry next minute |
-| NOAA NCEI / NASA OMNIWeb | none | historical solar wind and indices | one-off bulk files, stored locally | Manual |
+| GFZ Potsdam | none | Kp since 1932 | weekly, only if the file changed | Stop; the next weekly run tries again |
+| NASA SPDF (OMNI2) | none | hourly solar wind and Dst per year | weekly, only files that changed | Same as GFZ |
 
 ## CelesTrak
 
@@ -112,18 +113,32 @@ be presented as original NOAA data.
 **What this means for our code.**
 - The poller targets the `json/rtsw/*_1m.json` products and parses objects, not header rows.
 - No 7-day files exist any more, so gap backfill (FR-SW3) can only recover the last 24 hours;
-  longer gaps are filled from the NCEI / OMNIWeb archive.
+  longer gaps are covered by the hourly archive below.
 
-## NOAA NCEI and NASA OMNIWeb
+## History: GFZ Potsdam and NASA OMNI2
 
-Long-term archives for historical solar wind and geomagnetic indices (FR-SW4, 10 years).
-Downloaded once as bulk files and stored locally; no polling.
+Checked on 2026-12-15. `make space-weather-history` loads both from 2016 on (FR-SW4) and keeps the
+files in `data/space_weather/`; a file is downloaded again only if it changed (`If-Modified-Since`).
+
+| Data | File | Notes |
+| --- | --- | --- |
+| Kp, every 3 hours | `https://kp.gfz.de/fileadmin/files_for_gfz_cms/Kp_ap_since_1932.txt` | 4 MB, updated daily; recent values are preliminary (`D` = 0) and replaced later |
+| Solar wind and Dst, hourly | `https://spdf.gsfc.nasa.gov/pub/data/omni/low_res_omni/omni2_{year}.dat` | 2.7 MB per year; a few weeks behind, older years are revised now and then |
+
+GFZ produces the official Kp; the value from SWPC is an estimate for the last days. The PRD named
+NCEI and OMNIWeb. OMNI2 already combines the spacecraft at L1 and shifts them to the Earth, so NCEI
+is not needed. Hourly values are enough for storms and orbital decay, so they go to a table of their
+own and are never mixed with the minutes of the live stream.
+
+**Licence.** Kp: CC BY 4.0, cite Matzka et al. (2021), https://doi.org/10.5880/Kp.0001. The GFZ file
+with sunspot numbers has a non-commercial licence, so we use the one without them. OMNI: acknowledge
+NASA's Space Physics Data Facility (SPDF).
 
 ## Attribution
 
 Published outputs (README, Evidence reports, GitHub Pages) credit CelesTrak, Space-Track.org
-(18th/19th Space Defense Squadron data) and NOAA SWPC / NCEI, and state that results are
-analytical, not operational.
+(18th/19th Space Defense Squadron data), NOAA SWPC, GFZ Potsdam and NASA SPDF, and state that
+results are analytical, not operational.
 
 ## Sources
 
@@ -132,5 +147,7 @@ analytical, not operational.
 - Space-Track API use guidelines and user agreement: https://www.space-track.org/documentation
 - SWPC data access: https://www.spaceweather.gov/content/data-access
 - SWPC solar wind data and display changes: https://swpc-drupal.woc.noaa.gov/news/solar-wind-data-and-display-changes
+- GFZ Kp data and formats: https://kp.gfz.de/en/data
+- OMNI2 format: https://spdf.gsfc.nasa.gov/pub/data/omni/low_res_omni/omni2.text
 - SWPC format change notice SCN 26-21: https://www.weather.gov/media/notification/pdf_2026/scn26-21_Data_Format_Changes_Impacting_SWPC_Products.pdf
 - NOAA open data licence (NODD): https://registry.opendata.aws/noaa-space-weather

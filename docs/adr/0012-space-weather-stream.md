@@ -42,7 +42,7 @@ marks as `active`. The 7-day files that the PRD relied on no longer exist.
 ## Consequences
 
 - After an interruption of up to 24 hours, for example while the laptop sleeps, the next file brings
-  everything that was missed. Longer gaps need the archive (FR-SW3, FR-SW4).
+  everything that was missed. Longer gaps stay open in the minutes; the hourly archive covers them.
 - When the poller restarts it sends the last 24 hours again, about 8,600 rows. Storing them changes
   nothing but `stored_at`.
 - QuestDB has no login and is reachable only from this computer, like NATS.

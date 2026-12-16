@@ -7,16 +7,21 @@ import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
+import httpx
 import nats
 import pytest
 
 from spaceweather.consumer import consume_batch, subscribe
-from spaceweather.status import current, health
+from spaceweather.gaps import coverage
+from spaceweather.history import load, summary
+from spaceweather.status import current, health, past_week
 from spaceweather.store import SCHEMA, Store
 from spaceweather.stream import Channel, Message, ensure_stream, rejected_message, row_message, send
 from spaceweather.swpc import ALERTS, KP, MAG, PLASMA, Rejected
+from tests.test_space_weather_history import KP_FILE, omni_line
 from validate.events import NatsSettings
 
 pytestmark = pytest.mark.integration
@@ -160,3 +165,58 @@ def test_status_of_all_products(channel: Channel, store: Store) -> None:
     assert 'WARNING: it\'s "windy", 100%' in lines
     assert "solar_wind_plasma  100.0% of 24 h (SOLAR1 100.0%)" in lines
     assert "solar_wind_mag     0.0% of 24 h (no rows)" in lines
+
+
+def test_history_is_loaded_once_however_often_it_runs(store: Store, tmp_path: Path) -> None:
+    kp_lines = KP_FILE.replace("2024 05 11", "2024 05 10") + KP_FILE
+    omni = {2024: omni_line(2024, 132, 1, speed=750.0, dst=-400.0)}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "kp.gfz.de":
+            return httpx.Response(200, text=kp_lines)
+        year = int(request.url.path[-8:-4])
+        return httpx.Response(200, text=omni.get(year, omni_line(year, 1, 0)))
+
+    with httpx.Client(transport=httpx.MockTransport(answer)) as http:
+        for _ in range(2):
+            lines = list(load(store, http, datetime(2026, 12, 15, tzinfo=UTC), tmp_path))
+    store.settle()
+
+    assert len(lines) == 12
+    assert "omni2_2024.dat" in lines[9]
+    assert "1 rows, up to 2024-05-11 01h" in lines[9]
+    kp = store.query(f"SELECT kp, definitive FROM {store.table('kp_index')} ORDER BY ts")
+    assert kp == [
+        {"kp": 9.0, "definitive": True},
+        {"kp": 9.0, "definitive": True},
+        {"kp": 3.667, "definitive": False},
+    ]
+    [hour] = store.query(f"SELECT speed, density, dst FROM {store.table('solar_wind_hourly')}")
+    assert hour == {"speed": 750.0, "density": None, "dst": -400.0}
+    assert list(summary(store))[1:] == [
+        "  2024: 2",
+        "strongest: 2024-05-10 00h Kp 9.00, 2024-05-11 00h Kp 9.00, 2026-12-15 09h Kp 3.67",
+    ]
+
+
+def test_tables_of_an_older_version_get_the_new_columns(store: Store) -> None:
+    table = store.table("kp_index")
+    store.query(f"ALTER TABLE {table} DROP COLUMN definitive")
+    store.settle()
+
+    store.create_tables()
+    store.settle()
+
+    assert "definitive" in {r["column"] for r in store.query(f"SHOW COLUMNS FROM {table}")}
+
+
+def test_gaps_in_the_stored_minutes(store: Store) -> None:
+    rows = [plasma(m, 400.0) for m in range(6, 100) if not 20 <= m < 32]
+    stored = {"published_at": NOW.isoformat()}
+    store.write(("solar_wind_plasma", row | stored) for row in rows)
+    store.settle()
+
+    found = coverage(store, "solar_wind_plasma", NOW)
+
+    assert [(gap.start, gap.minutes) for gap in found.gaps] == [(NOW - timedelta(minutes=31), 12)]
+    assert "gap" in "\n".join(past_week(store, NOW))
