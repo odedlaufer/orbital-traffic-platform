@@ -59,6 +59,9 @@ BASE_URL = "https://celestrak.org/NORAD/elements/gp.php"
 SATCAT_URL = "https://celestrak.org/pub/satcat.csv"
 SATCAT_SUBJECT = "satcat"
 SATCAT_INTERVAL = timedelta(days=1)
+SOCRATES_URL = "https://celestrak.org/SOCRATES/sort-minRange.csv"
+SOCRATES_SUBJECT = "socrates"
+SOCRATES_INTERVAL = timedelta(hours=12)  # a new report comes every 14 hours or more
 USER_AGENT = (
     "orbital-traffic-platform/0.1 (+https://github.com/odedlaufer/orbital-traffic-platform)"
 )
@@ -96,6 +99,10 @@ class CelesTrakClient:
     def fetch_satcat(self) -> FetchOutcome:
         """The full SATCAT as CSV (6-digit safe), at most once per day (FR-CAT5)."""
         return self.fetch(SATCAT_SUBJECT, SATCAT_URL, SATCAT_INTERVAL - self.tolerance)
+
+    def fetch_socrates(self) -> FetchOutcome:
+        """The newest SOCRATES Plus report as CSV, at most once per report."""
+        return self.fetch(SOCRATES_SUBJECT, SOCRATES_URL, SOCRATES_INTERVAL - self.tolerance)
 
     def fetch(self, group: str, url: str, min_interval: timedelta) -> FetchOutcome:
         """Polite GET of one CelesTrak resource; see the module docstring for the rules."""

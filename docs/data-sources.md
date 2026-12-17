@@ -11,7 +11,7 @@ and Phase 1+ tests must cover the error paths. Re-check before each phase that a
 | Space-Track `gp` | free | full current catalog, OMM JSON (ADR-0006) | 1 query per 2 h (limit: 1/hour, random minute) | Back off on 429; never retry in a loop |
 | CelesTrak GP | none | OMM JSON per group (cross-check, fallback) | 1 download per group per update cycle (~2 h) | Stop at the first non-200; alert a human |
 | CelesTrak SATCAT | none | CSV | 1 per day | Same as GP |
-| CelesTrak SOCRATES | none | report files | 1 per report cycle (Phase 5, Q1) | Same as GP |
+| CelesTrak SOCRATES | none | CSV report | at most every 12 h, on request | Same as GP |
 | Space-Track | free | GP history (OMM), SATCAT | < 30 requests/min and < 300/hour, plus per-class limits below | Back off on 429; never retry in a loop |
 | NOAA SWPC | none | 1-minute solar wind, Kp, alerts | 1 request per product per minute | Skip the cycle; retry next minute |
 | GFZ Potsdam | none | Kp since 1932 | weekly, only if the file changed | Stop; the next weekly run tries again |
@@ -36,6 +36,14 @@ weather.
 Its policy is that automated clients stop at the first non-200 response and report it to a
 human; on 50x, stop immediately. Clients that keep ignoring error responses get their IP
 blocked at the firewall.
+
+**SOCRATES (checked 2026-12-16).** The report is one CSV file,
+`https://celestrak.org/SOCRATES/sort-minRange.csv`
+([format](https://celestrak.org/SOCRATES/socrates-format.php)), with all approaches within 5 km over
+seven days between active satellites and everything else. Active satellites of one fleet are left
+out, like in our own results (ADR-0011). The usage policy says that a new report comes every 14 hours
+or more and asks to download it once per update; `make validate-socrates` asks at most every 12
+hours and keeps the reports in `data/socrates/`.
 
 **What this means for our code.**
 - One scheduler per source; a group is never requested twice inside its update cycle.

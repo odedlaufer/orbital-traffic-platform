@@ -34,6 +34,7 @@ type Ints = npt.NDArray[np.int64]
 SGP4_EPOCH = datetime(1949, 12, 31, tzinfo=UTC)
 SECONDS_PER_DAY = 86_400.0
 MINUTES_PER_DAY = 1_440.0
+EARTH_MU = 398_600.8  # km3/s2, WGS-72 like SGP4
 STEPS_PER_BATCH = 60  # positions of all objects for 60 steps fit in about 100 MB
 
 NEWTON_STEPS = 12
@@ -78,7 +79,7 @@ class Counts:
     steps: int = 0
     pairs: int = 0  # found by the tree
     candidates: int = 0  # left after the straight-line filter
-    lost_objects: int = 0  # SGP4 failed at some step, usually because the orbit decayed
+    lost_objects: int = 0  # no orbit any more at some step, usually because it decayed
 
     def __add__(self, other: Counts) -> Counts:
         return Counts(
@@ -152,6 +153,19 @@ class Catalog:
         return satellites
 
 
+def in_orbit(position: Floats, velocity: Floats) -> npt.NDArray[np.bool_]:
+    """Slower than escape speed. SGP4 can give a decayed object millions of km/s without an error.
+
+    The search distance follows the fastest objects, so one of those would pair every object with
+    every other one: 7 GB per worker.
+    """
+    distance = np.sqrt(np.einsum("...i,...i->...", position, position))
+    bound: npt.NDArray[np.bool_] = (
+        np.einsum("...i,...i->...", velocity, velocity) * distance < 2.0 * EARTH_MU
+    )
+    return bound
+
+
 def tree_pairs(position: Floats, velocity: Floats, half_step: float, limit: float) -> Ints:
     """Pairs of rows near enough that they could come within `limit` in this half step."""
     speed = np.sqrt(np.einsum("ij,ij->i", velocity, velocity))
@@ -212,8 +226,9 @@ class Screener:
         errors, positions, velocities = self.array.sgp4(
             np.full(len(times), self.start_jd), fractions
         )
+        usable = (errors == 0) & in_orbit(positions, velocities)
         for index, time_s in enumerate(times.tolist()):
-            alive = np.flatnonzero(errors[:, index] == 0)
+            alive = np.flatnonzero(usable[:, index])
             first, second, offset, pairs = self._candidates(
                 np.ascontiguousarray(positions[alive, index]),
                 np.ascontiguousarray(velocities[alive, index]),

@@ -182,6 +182,21 @@ def test_object_that_decays_during_the_window_does_not_stop_the_run() -> None:
     assert table.num_rows >= 1
 
 
+def test_decayed_object_with_an_absurd_speed_does_not_widen_the_search() -> None:
+    """SGP4 gives this one 23 million km/s around step 18, and no error."""
+    gone = record(400, MEAN_MOTION=15.9, BSTAR=0.039, INCLINATION=97.7)
+    gone |= {"EPOCH": "2026-12-11T06:00:00.000000"}
+    shell = crowded_shell(300)
+    steps = range(80)
+
+    expected, usual = screener(*shell, hours=1).screen(steps)
+    table, counts = screener(*shell, gone, hours=1).screen(steps)
+
+    assert counts.lost_objects == 1
+    assert counts.pairs < 1.1 * usual.pairs
+    assert table.equals(expected)
+
+
 @pytest.mark.parametrize("count", [0, 1])
 def test_nothing_to_compare(count: int) -> None:
     table, counts = screener(*crowded_shell(1)[:count], hours=0.1).screen(range(13))

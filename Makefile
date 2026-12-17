@@ -133,6 +133,11 @@ space-weather: ## Current solar wind, Kp and alerts, and how complete the last 2
 space-weather-history: ## Load Kp and hourly solar wind since 2016, only what changed
 	uv run --frozen python -m spaceweather.history
 
+.PHONY: validate-socrates
+
+validate-socrates: .env ## Compare the screening with the newest CelesTrak SOCRATES report
+	uv run --frozen python -m validation.socrates --workers 4
+
 .PHONY: benchmark
 
 benchmark: .env ## Time the screening on the newest catalog, about 15 min: [ONLY=BM-1]
