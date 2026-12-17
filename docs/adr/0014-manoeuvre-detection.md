@@ -32,7 +32,7 @@ and is published in `gold/manoeuvre_quality`.
 
 ## Limits, before and after real data
 
-The first limits were set on made-up orbits. On the real history they gave 5 false raises in 176
+The first limits were set on made-up orbits. On the real history they gave 7 false raises in 176
 objects without an engine, but 67 of 125 pieces of debris had some false alarm. Two limits were wrong:
 
 - **Drag.** One curve was meant to cover the lightest objects. Real fragments sink up to 1.1 km per
@@ -41,8 +41,16 @@ objects without an engine, but 67 of 125 pieces of debris had some false alarm. 
 - **Inclination.** Half of the plane changes, of debris and of satellites alike, were below 0.007
   degrees, just above the limit of 0.005. The limit is now 0.02 degrees.
 
-The debris was used to correct the limits, so its share of false alarms is a little optimistic since
-then.
+With the corrected limits, on the same two years:
+
+| Kind of object | Objects | Raises | Lowerings | Plane changes | Steps flagged |
+| --- | --- | --- | --- | --- | --- |
+| Starlink | 169 | 2,492 | 762 | 9 | 4.2% |
+| Other active satellites | 83 | 576 | 154 | 4 | 0.9% |
+| Space stations | 2 | 52 | 2 | 0 | 1.3% |
+| Debris and rocket bodies | 176 | 9 | 34 | 2 | 0.025% |
+
+The debris was used to correct the limits, so its share of false alarms is a little optimistic.
 
 On made-up orbits the detector now finds 23 or 24 of 24 reboosts of a space station, about 80% of
 raises of 150 m every 5 days, nearly all raises of 50 m, and the start of a controlled descent.

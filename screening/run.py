@@ -17,6 +17,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
+from typing import Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -33,16 +34,20 @@ HORIZON_HOURS = 72.0
 SHOWN = 15
 
 
-def select_objects(inputs: Inputs) -> pa.Table:
+def in_scope(elements: pa.Table, satcat: pa.Table) -> pa.ChunkedArray[Any]:
     """Objects to screen: perigee in LEO, elements not stale, not re-entering, not decayed."""
-    elements = inputs.elements
-    gone = inputs.satcat.filter(pc.is_valid(inputs.satcat.column("decay_date")))
+    gone = satcat.filter(pc.is_valid(satcat.column("decay_date")))
     keep = pc.and_(
         pc.less(elements.column("perigee_km"), pa.scalar(MAX_PERIGEE_KM)),
         pc.invert(pc.or_(elements.column("stale"), elements.column("reentering"))),
     )
     decayed = pc.is_in(elements.column("norad_id"), value_set=gone.column("norad_id"))
-    return elements.filter(pc.and_(keep, pc.invert(decayed)))
+    scope: pa.ChunkedArray[Any] = pc.and_(keep, pc.invert(decayed))
+    return scope
+
+
+def select_objects(inputs: Inputs) -> pa.Table:
+    return inputs.elements.filter(in_scope(inputs.elements, inputs.satcat))
 
 
 def print_screening(result: Screening, settings: Settings, inputs: Inputs) -> None:

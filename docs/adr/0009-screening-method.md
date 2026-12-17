@@ -61,5 +61,9 @@ the straight-line assumption and a fifth of the pairs in memory.
   the screening possible.
 - ADR-0004 still sets the reported threshold after the comparison with SOCRATES; BM-4 repeats the
   step-size comparison on real data.
+- SGP4 can report no error for an object that has come down and still give it a speed of millions of
+  km/s. The search distance follows the two fastest objects, so a single one of them would pair
+  every object with every other one (7 GB per worker). Objects above escape speed are left out of
+  the step and counted as lost.
 - Objects that fly together or are docked produce an approach at every swing. They are told apart
   by a relative speed below 0.1 km/s.
