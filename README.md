@@ -10,6 +10,9 @@ like code, and predicts every close approach in low Earth orbit for the next 72 
 
 From the catalog of 2026-12-15 and the history since December 2024:
 
+- **Found all 70,202 close approaches that the public reference lists for the same orbit data.** That
+  reference is CelesTrak's SOCRATES, computed with other software. Distances typically differ by 0.3 m
+  and times by 0.3 ms ([comparison](docs/validation.md)).
 - **Every pair of 29,877 objects screened 72 hours ahead in 36 seconds.** Comparing all pairs at every
   step would take 53 hours on one core ([benchmarks](docs/benchmarks.md)).
 - **Public orbits cannot reliably predict passes between two Starlinks.** They steer to keep their
@@ -20,7 +23,6 @@ From the catalog of 2026-12-15 and the history since December 2024:
   objects pass each other at random, and it stays level over the three days.
 - **16,952 working satellites, two thirds of them Starlinks.** 1,660 objects already have a 6-digit
   catalog number, which the old TLE format cannot hold; this platform never uses TLE.
-
 - **Strong solar storms make debris sink up to 1.5 times as fast.** From 86 storms in two years of orbits,
   each object compared with itself on calm days: 1.48 times as fast at 600 to 700 km in the first three
   days of a strong storm (95% range 1.14 to 1.74), and no measurable effect in minor storms. The same
@@ -59,9 +61,10 @@ flowchart LR
    QuestDB every minute. Rows wait in NATS while the database is down, and corrections replace the
    earlier value.
 
-How the screening was tested: constructed encounters with a known time and distance, a second-by-second
-search of 30 minutes of a made-up catalog that found the same 3,986 approaches, SGP4 positions compared
-with Skyfield, and a worker killed in the middle of a run without changing the result.
+How the screening was tested: a [comparison with SOCRATES](docs/validation.md), constructed encounters
+with a known time and distance, a second-by-second search of 30 minutes of a made-up catalog that found
+the same 3,986 approaches, SGP4 positions compared with Skyfield, and a worker killed in the middle of a
+run without changing the result.
 
 ## Status
 
@@ -74,13 +77,15 @@ with Skyfield, and a worker killed in the middle of a run without changing the r
 | Live space weather, and its history since 2016 | Done, runs every minute |
 | Effect of solar storms on orbits | Done |
 | Manoeuvre detection | Done |
-| Validation against CelesTrak SOCRATES | Next |
-| API and 3D globe | Planned |
+| Validation against CelesTrak SOCRATES | Done |
+| API and 3D globe | Next |
 
 ## Run it
 
 Needs Docker, [uv](https://docs.astral.sh/uv/) and a free
-[Space-Track account](https://www.space-track.org/auth/createAccount).
+[Space-Track account](https://www.space-track.org/auth/createAccount). The services use about 3 GB of
+memory. Docker Desktop may take half of the computer's memory and keep it, so limit it to 6 GB in
+Settings, Resources.
 
 ```bash
 make setup                      # locked Python environment
@@ -94,6 +99,7 @@ make up                         # start the platform
 make pipeline SOURCE=satcat     # object names, types and owners
 make pipeline                   # the catalog: ingest, check, merge
 make screen                     # close approaches for the next 72 hours
+make validate-socrates          # compare them with the newest SOCRATES report
 make space-weather-history      # Kp and hourly solar wind since 2016
 make space-weather              # current solar wind, Kp, alerts and gaps
 make report-preview             # population report in the browser
@@ -106,6 +112,7 @@ all commands, `make check` runs the linters, strict type checks and unit tests.
 
 - [Orbital primer](docs/orbital-primer.md): orbits, SGP4 and close approaches for software people
 - [Decisions](docs/adr/README.md): what was chosen, what was rejected, and why
+- [Comparison with SOCRATES](docs/validation.md)
 - [Benchmarks](docs/benchmarks.md)
 - [Data sources](docs/data-sources.md): rate limits and how the code keeps them
 
