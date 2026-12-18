@@ -16,7 +16,7 @@ from ingest.sources import StateStore
 from screening.engine import Settings
 from screening.parallel import screen
 from tests.test_history import obj, satcat
-from tests.test_screening import START, crowded_shell, elements
+from tests.test_screening import START, crowded_shell, elements, passes
 from validation.socrates import (
     ReportFormatError,
     choose_elements,
@@ -25,6 +25,7 @@ from validation.socrates import (
     parse_report,
     report_epochs,
 )
+from validation.step_size import difference, step_sizes, write_rows
 
 HEADER = (
     "NORAD_CAT_ID_1,OBJECT_NAME_1,DSE_1,NORAD_CAT_ID_2,OBJECT_NAME_2,DSE_2,TCA,TCA_RANGE,"
@@ -118,6 +119,38 @@ def test_everything_is_found_with_the_same_elements(
     assert str(result.events.schema.field("our_tca").type) == "timestamp[us, tz=UTC]"
 
 
+def test_longer_steps_find_the_same_events(
+    shell: list[dict[str, Any]], truth: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    body = parse_report(report(*lines(truth)))
+
+    results = list(step_sizes(body, WRITTEN, lake(shell), CATALOG, hours=HOURS, workers=1))
+
+    rows = [result.numbers for result in results]
+    assert [row["step_s"] for row in rows] == [30.0, 60.0, 120.0]
+    assert {row["same_elements_found"] for row in rows} == {len(truth)}
+    assert len({row["approaches"] for row in rows}) == 1
+    assert not any(result.lost or result.gained for result in results)
+    write_rows(rows, tmp_path / "steps.csv")
+    assert len((tmp_path / "steps.csv").read_text().splitlines()) == 4
+
+
+def test_differences_between_two_step_sizes() -> None:
+    reference = passes(
+        (1, 2, 0.0, 1.0, 10.0),  # half a second later in the other
+        (1, 2, 1.0, 2.0, 10.0),  # only here
+        (3, 4, 2.0, 4.9999, 10.0),  # beyond 5 km in the other
+        (5, 6, 3.0, 5.2, 10.0),  # reported in neither
+    )
+    other = passes((1, 2, 0.5 / 3600, 1.0, 10.0), (3, 4, 2.0, 5.0001, 10.0))
+
+    assert [(row[0], row[3], row[5]) for row in difference(reference, other)] == [
+        (1, 2.0, None),
+        (3, 4.9999, 5.0001),
+    ]
+    assert difference(other, reference) == []
+
+
 def test_event_without_the_elements_of_the_report_is_counted_apart(
     shell: list[dict[str, Any]], truth: list[dict[str, Any]]
 ) -> None:
@@ -162,6 +195,14 @@ def test_reasons_for_events_that_we_do_not_have(
     assert outcomes.count("missed") == 1
     assert result.summary["same_elements_found"] == len(truth)
     assert result.summary["recall_same_elements"] == pytest.approx(len(truth) / (len(truth) + 1))
+
+
+def test_window_without_events(shell: list[dict[str, Any]]) -> None:
+    body = parse_report(report(line(1, 2, START + timedelta(minutes=45), 2.0)))
+
+    summary = compare(body, WRITTEN, lake(shell), CATALOG, hours=0.5, workers=1).summary
+
+    assert (summary["events"], summary["recall_same_elements"]) == (0, None)
 
 
 def test_our_extra_events_have_a_reason(

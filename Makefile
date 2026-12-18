@@ -143,6 +143,11 @@ validate-socrates: .env ## Compare the screening with the newest CelesTrak SOCRA
 benchmark: .env ## Time the screening on the newest catalog, about 15 min: [ONLY=BM-1]
 	uv run --frozen python -m screening.benchmark $(if $(ONLY),--only $(ONLY),)
 
+.PHONY: benchmark-step-size
+
+benchmark-step-size: .env ## Compare steps of 30, 60 and 120 s with the saved SOCRATES report (BM-4)
+	uv run --frozen python -m validation.step_size
+
 .PHONY: report-data report report-preview report-publish doc-images
 
 QUARTO := uv run --frozen --group reports quarto

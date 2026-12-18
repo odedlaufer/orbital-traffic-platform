@@ -65,4 +65,20 @@ worker dies.
 
 Six times as many objects take nine times as long. Comparing all pairs would take 36 times as long.
 
-BM-4, the step size against the approaches that SOCRATES reports, follows with the validation.
+## BM-4: step size
+
+The comparison with [SOCRATES](validation.md) for three step sizes, 72 hours on 4 workers, measured on
+2026-12-17 with `make benchmark-step-size`. The raw numbers are in
+[`reports/data/step_sizes.csv`](../reports/data/step_sizes.csv).
+
+| Step | SOCRATES events found | Runtime | Pairs from the tree | Memory of the largest worker |
+| --- | --- | --- | --- | --- |
+| **30 s (used)** | 70,201 of 70,201 | 56.9 s | 859 million | 658 MB |
+| 60 s | 70,201 of 70,201 | 67.5 s | 2,436 million | 949 MB |
+| 120 s | 70,201 of 70,201 | 116.1 s | 6,188 million | 1,689 MB |
+
+A longer step needs fewer positions but a wider search, so it has more pairs to check. All three find
+every event ([ADR-0004](adr/0004-screening-parameters.md)).
+
+The comparison earlier that day had 70,202 events. In between, newer data had changed the element sets
+of 142 objects in the lake, and one event could no longer be compared with the same ones.
