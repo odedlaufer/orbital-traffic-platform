@@ -51,13 +51,14 @@ class Store:
     def __init__(self, settings: QuestDBSettings | None = None, *, table_prefix: str = "") -> None:
         self.url = httpx.URL((settings or QuestDBSettings()).url)
         self.table_prefix = table_prefix  # tests write to their own tables
+        self.http = httpx.Client()  # a new client takes about 27 ms, a query 0.5 ms
 
     def table(self, name: str) -> str:
         return f"{self.table_prefix}{name}"
 
-    def query(self, sql: str) -> list[dict[str, Any]]:
+    def query(self, sql: str, *, timeout: float = 30.0) -> list[dict[str, Any]]:
         """Run one statement; rows as dicts (timestamps as ISO text)."""
-        response = httpx.get(self.url.join("/exec"), params={"query": sql}, timeout=30.0)
+        response = self.http.get(self.url.join("/exec"), params={"query": sql}, timeout=timeout)
         body = response.json()
         if "error" in body:
             raise RuntimeError(f"QuestDB: {body['error']} in: {sql}")

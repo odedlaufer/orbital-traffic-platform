@@ -23,6 +23,9 @@ From the catalog of 2026-12-15 and the history since December 2024:
   objects pass each other at random, and it stays level over the three days.
 - **16,952 working satellites, two thirds of them Starlinks.** 1,660 objects already have a 6-digit
   catalog number, which the old TLE format cannot hold; this platform never uses TLE.
+- **An API answers in under 4 ms.** Objects, positions, close approaches, population and space weather
+  for 32,715 objects, measured on 2026-12-18 at the 95th percentile on the laptop; the target was 300 ms
+  ([ADR-0015](docs/adr/0015-api.md)).
 - **Strong solar storms make debris sink up to 1.5 times as fast.** From 86 storms in two years of orbits,
   each object compared with itself on calm days: 1.48 times as fast at 600 to 700 km in the first three
   days of a strong storm (95% range 1.14 to 1.74), and no measurable effect in minor storms. The same
@@ -78,12 +81,13 @@ run without changing the result.
 | Effect of solar storms on orbits | Done |
 | Manoeuvre detection | Done |
 | Validation against CelesTrak SOCRATES | Done |
-| API and 3D globe | Next |
+| API | Done |
+| 3D globe | Next |
 
 ## Run it
 
 Needs Docker, [uv](https://docs.astral.sh/uv/) and a free
-[Space-Track account](https://www.space-track.org/auth/createAccount). The services use about 3 GB of
+[Space-Track account](https://www.space-track.org/auth/createAccount). The services use about 3.3 GB of
 memory. Docker Desktop may take half of the computer's memory and keep it, so limit it to 6 GB in
 Settings, Resources.
 
@@ -107,6 +111,20 @@ make report-preview             # population report in the browser
 
 After that Kestra keeps everything up to date; its UI is on <http://localhost:8080>. `make help` lists
 all commands, `make check` runs the linters, strict type checks and unit tests.
+
+## API
+
+`make up` also starts the API on <http://localhost:8081>, with its documentation on
+<http://localhost:8081/docs>. It reads the newest version of the lake and switches within a minute when
+a pipeline merges.
+
+```bash
+curl localhost:8081/objects/25544                          # the ISS: SATCAT entry and orbit
+curl localhost:8081/objects/25544/position                 # where it is now
+curl "localhost:8081/conjunctions?object=25544&max_km=2"   # its close approaches
+curl localhost:8081/population
+curl localhost:8081/space-weather/latest
+```
 
 ## Documentation
 

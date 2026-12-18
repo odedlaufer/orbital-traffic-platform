@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-COMPOSE := docker compose --profile lake --profile stream --profile orchestrate
+COMPOSE := docker compose --profile lake --profile stream --profile orchestrate --profile serve
 export OTP_HOME := $(CURDIR)
 
 .PHONY: help setup lint format typecheck test test-integration check env up down ps logs lake-init ingest validate publish cleanup
@@ -147,6 +147,14 @@ benchmark: .env ## Time the screening on the newest catalog, about 15 min: [ONLY
 
 benchmark-step-size: .env ## Compare steps of 30, 60 and 120 s with the saved SOCRATES report (BM-4)
 	uv run --frozen python -m validation.step_size
+
+.PHONY: api-openapi api-latency
+
+api-openapi: ## Write api/openapi.json again after a deliberate change of the API
+	uv run --frozen python -m api.openapi
+
+api-latency: ## Measure the latency of the running API (target: p95 below 300 ms)
+	uv run --frozen python -m api.latency
 
 .PHONY: report-data report report-preview report-publish doc-images
 

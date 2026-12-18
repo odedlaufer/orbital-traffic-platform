@@ -8,4 +8,5 @@
 !analytics/
 !screening/
 !spaceweather/
+!api/
 **/__pycache__

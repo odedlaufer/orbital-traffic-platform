@@ -8,6 +8,7 @@ requires-python = ">=3.12,<3.13"
 authors = [{ name = "Oded Laufer", email = "odedlaufer1@gmail.com" }]
 dependencies = [
     "duckdb>=1.4",
+    "fastapi>=0.168.3",
     "great-expectations>=1.25.0",
     "httpx>=0.29.0",
     "lakefs>=0.17.0",
@@ -19,6 +20,8 @@ dependencies = [
     "ray>=2.61",
     "scipy>=1.18",
     "sgp4>=2.27",
+    "skyfield>=1.55",
+    "uvicorn>=0.58.0",
 ]
 
 [dependency-groups]
@@ -29,7 +32,6 @@ dev = [
     "pyarrow-stubs>=20.0.0.20260819",
     "pytest>=9.2.0",
     "ruff>=0.17",
-    "skyfield>=1.54",
 ]
 reports = [
     "altair>=6.3.0",
@@ -79,7 +81,7 @@ max-args = 6  # ingest entry points take keyword-only collaborators (client, rep
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["ingest", "validate", "analytics", "screening", "spaceweather", "validation", "tests"]
+packages = ["ingest", "validate", "analytics", "screening", "spaceweather", "validation", "api", "tests"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]

@@ -82,3 +82,22 @@ every event ([ADR-0004](adr/0004-screening-parameters.md)).
 
 The comparison earlier that day had 70,202 events. In between, newer data had changed the element sets
 of 142 objects in the lake, and one event could no longer be compared with the same ones.
+
+## API latency
+
+200 requests per endpoint with varied parameters, one after the other, on 2026-12-18 with
+`make api-latency`: the catalog of 08:20 UTC, 32,715 objects. The raw numbers are in
+[`reports/data/api_latency.csv`](../reports/data/api_latency.csv). The PRD asks for less than 300 ms.
+
+| Endpoint | p50 | p95 | Slowest |
+| --- | --- | --- | --- |
+| `/objects/{id}` | 1.1 ms | 1.2 ms | 1.4 ms |
+| `/objects/{id}/position` | 1.8 ms | 2.6 ms | 3.2 ms |
+| `/conjunctions`, a time window | 2.8 ms | 3.5 ms | 4.6 ms |
+| `/conjunctions`, one object | 1.9 ms | 2.6 ms | 3.6 ms |
+| `/population` | 1.1 ms | 1.6 ms | 2.3 ms |
+| `/space-weather/latest` | 2.8 ms | 3.8 ms | 12.6 ms |
+
+Everything but the space weather is answered from memory ([ADR-0015](adr/0015-api.md)). The space
+weather makes four queries to QuestDB on one kept connection. With a new connection for each query it
+took 200 ms (p95) on the test lake of ADR-0015.
