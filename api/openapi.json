@@ -1,0 +1,1132 @@
+{
+  "components": {
+    "schemas": {
+      "Alert": {
+        "properties": {
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "headline"
+        ],
+        "title": "Alert",
+        "type": "object"
+      },
+      "Approach": {
+        "properties": {
+          "constellation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Constellation"
+          },
+          "miss_km": {
+            "title": "Miss Km",
+            "type": "number"
+          },
+          "pair_kind": {
+            "title": "Pair Kind",
+            "type": "string"
+          },
+          "primary_age_h": {
+            "description": "age of the element set at TCA",
+            "title": "Primary Age H",
+            "type": "number"
+          },
+          "primary_id": {
+            "title": "Primary Id",
+            "type": "integer"
+          },
+          "primary_name": {
+            "title": "Primary Name",
+            "type": "string"
+          },
+          "rel_speed_kms": {
+            "title": "Rel Speed Kms",
+            "type": "number"
+          },
+          "secondary_age_h": {
+            "title": "Secondary Age H",
+            "type": "number"
+          },
+          "secondary_id": {
+            "title": "Secondary Id",
+            "type": "integer"
+          },
+          "secondary_name": {
+            "title": "Secondary Name",
+            "type": "string"
+          },
+          "tca": {
+            "description": "time of closest approach",
+            "format": "date-time",
+            "title": "Tca",
+            "type": "string"
+          }
+        },
+        "required": [
+          "primary_id",
+          "primary_name",
+          "secondary_id",
+          "secondary_name",
+          "tca",
+          "miss_km",
+          "rel_speed_kms",
+          "primary_age_h",
+          "secondary_age_h",
+          "pair_kind",
+          "constellation"
+        ],
+        "title": "Approach",
+        "type": "object"
+      },
+      "Approaches": {
+        "properties": {
+          "approaches": {
+            "items": {
+              "$ref": "#/components/schemas/Approach"
+            },
+            "title": "Approaches",
+            "type": "array"
+          },
+          "catalog": {
+            "description": "the catalog snapshot that was screened",
+            "title": "Catalog",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "total": {
+            "description": "approaches that match, before the limit",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "catalog",
+          "run_id",
+          "total",
+          "approaches"
+        ],
+        "title": "Approaches",
+        "type": "object"
+      },
+      "Elements": {
+        "properties": {
+          "apogee_km": {
+            "title": "Apogee Km",
+            "type": "number"
+          },
+          "arg_perigee": {
+            "description": "degrees",
+            "title": "Arg Perigee",
+            "type": "number"
+          },
+          "bstar": {
+            "title": "Bstar",
+            "type": "number"
+          },
+          "eccentricity": {
+            "title": "Eccentricity",
+            "type": "number"
+          },
+          "epoch": {
+            "format": "date-time",
+            "title": "Epoch",
+            "type": "string"
+          },
+          "inclination": {
+            "description": "degrees",
+            "title": "Inclination",
+            "type": "number"
+          },
+          "mean_anomaly": {
+            "description": "degrees",
+            "title": "Mean Anomaly",
+            "type": "number"
+          },
+          "mean_motion": {
+            "description": "revolutions per day",
+            "title": "Mean Motion",
+            "type": "number"
+          },
+          "perigee_km": {
+            "title": "Perigee Km",
+            "type": "number"
+          },
+          "period_min": {
+            "title": "Period Min",
+            "type": "number"
+          },
+          "raan": {
+            "description": "degrees",
+            "title": "Raan",
+            "type": "number"
+          },
+          "regime": {
+            "title": "Regime",
+            "type": "string"
+          },
+          "semi_major_axis_km": {
+            "title": "Semi Major Axis Km",
+            "type": "number"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "source",
+          "mean_motion",
+          "eccentricity",
+          "inclination",
+          "raan",
+          "arg_perigee",
+          "mean_anomaly",
+          "bstar",
+          "semi_major_axis_km",
+          "perigee_km",
+          "apogee_km",
+          "period_min",
+          "regime"
+        ],
+        "title": "Elements",
+        "type": "object"
+      },
+      "Group": {
+        "properties": {
+          "active_payloads": {
+            "title": "Active Payloads",
+            "type": "integer"
+          },
+          "object_type": {
+            "title": "Object Type",
+            "type": "string"
+          },
+          "objects": {
+            "title": "Objects",
+            "type": "integer"
+          },
+          "regime": {
+            "title": "Regime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "regime",
+          "object_type",
+          "objects",
+          "active_payloads"
+        ],
+        "title": "Group",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Health": {
+        "properties": {
+          "catalog": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "loaded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loaded At"
+          },
+          "objects": {
+            "title": "Objects",
+            "type": "integer"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "screening_catalog": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screening Catalog"
+          },
+          "serving": {
+            "title": "Serving",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "serving",
+          "problem",
+          "commit",
+          "catalog",
+          "screening_catalog",
+          "objects",
+          "loaded_at"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "Kp": {
+        "properties": {
+          "kp": {
+            "title": "Kp",
+            "type": "number"
+          },
+          "storm_level": {
+            "title": "Storm Level",
+            "type": "string"
+          },
+          "ts": {
+            "description": "start of the 3 hours",
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "kp",
+          "storm_level"
+        ],
+        "title": "Kp",
+        "type": "object"
+      },
+      "MagneticField": {
+        "properties": {
+          "bt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "nT",
+            "title": "Bt"
+          },
+          "bz_gsm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "nT",
+            "title": "Bz Gsm"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "source",
+          "bt",
+          "bz_gsm"
+        ],
+        "title": "MagneticField",
+        "type": "object"
+      },
+      "ObjectPosition": {
+        "properties": {
+          "epoch": {
+            "description": "epoch of the element set used",
+            "format": "date-time",
+            "title": "Epoch",
+            "type": "string"
+          },
+          "height_km": {
+            "description": "above the WGS84 ellipsoid",
+            "title": "Height Km",
+            "type": "number"
+          },
+          "latitude_deg": {
+            "title": "Latitude Deg",
+            "type": "number"
+          },
+          "longitude_deg": {
+            "title": "Longitude Deg",
+            "type": "number"
+          },
+          "norad_id": {
+            "title": "Norad Id",
+            "type": "integer"
+          },
+          "position_km": {
+            "$ref": "#/components/schemas/Vector",
+            "description": "TEME frame"
+          },
+          "speed_kms": {
+            "title": "Speed Kms",
+            "type": "number"
+          },
+          "t": {
+            "format": "date-time",
+            "title": "T",
+            "type": "string"
+          },
+          "velocity_kms": {
+            "$ref": "#/components/schemas/Vector",
+            "description": "TEME frame"
+          }
+        },
+        "required": [
+          "norad_id",
+          "t",
+          "epoch",
+          "position_km",
+          "velocity_kms",
+          "speed_kms",
+          "latitude_deg",
+          "longitude_deg",
+          "height_km"
+        ],
+        "title": "ObjectPosition",
+        "type": "object"
+      },
+      "PopulationAnswer": {
+        "properties": {
+          "active_payloads": {
+            "title": "Active Payloads",
+            "type": "integer"
+          },
+          "by_regime_and_type": {
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            },
+            "title": "By Regime And Type",
+            "type": "array"
+          },
+          "catalog": {
+            "title": "Catalog",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "debris": {
+            "title": "Debris",
+            "type": "integer"
+          },
+          "objects": {
+            "title": "Objects",
+            "type": "integer"
+          },
+          "payloads": {
+            "title": "Payloads",
+            "type": "integer"
+          },
+          "rocket_bodies": {
+            "title": "Rocket Bodies",
+            "type": "integer"
+          },
+          "satcat_in_orbit": {
+            "title": "Satcat In Orbit",
+            "type": "integer"
+          },
+          "six_digit_objects": {
+            "title": "Six Digit Objects",
+            "type": "integer"
+          },
+          "unknown": {
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "catalog",
+          "objects",
+          "payloads",
+          "active_payloads",
+          "rocket_bodies",
+          "debris",
+          "unknown",
+          "six_digit_objects",
+          "satcat_in_orbit",
+          "by_regime_and_type"
+        ],
+        "title": "PopulationAnswer",
+        "type": "object"
+      },
+      "SolarWind": {
+        "properties": {
+          "density": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "protons per cm3",
+            "title": "Density"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "km/s",
+            "title": "Speed"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "K",
+            "title": "Temperature"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "source",
+          "speed",
+          "density",
+          "temperature"
+        ],
+        "title": "SolarWind",
+        "type": "object"
+      },
+      "SpaceObject": {
+        "properties": {
+          "decay_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decay Date"
+          },
+          "elements": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Elements"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null if not in the latest catalog"
+          },
+          "intl_designator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intl Designator"
+          },
+          "launch_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launch Date"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "norad_id": {
+            "title": "Norad Id",
+            "type": "integer"
+          },
+          "object_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PAY, R/B, DEB or UNK (SATCAT)",
+            "title": "Object Type"
+          },
+          "ops_status_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ops Status Code"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "rcs_m2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rcs M2"
+          }
+        },
+        "required": [
+          "norad_id",
+          "name",
+          "intl_designator",
+          "object_type",
+          "ops_status_code",
+          "owner",
+          "launch_date",
+          "decay_date",
+          "rcs_m2",
+          "elements"
+        ],
+        "title": "SpaceObject",
+        "type": "object"
+      },
+      "SpaceWeather": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/Alert"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "kp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Kp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "magnetic_field": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MagneticField"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "solar_wind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SolarWind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "solar_wind",
+          "magnetic_field",
+          "kp",
+          "alerts"
+        ],
+        "title": "SpaceWeather",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "Vector": {
+        "properties": {
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          },
+          "z": {
+            "title": "Z",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "z"
+        ],
+        "title": "Vector",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "summary": "Objects, positions and close approaches from public orbit data",
+    "title": "Orbital Traffic API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/conjunctions": {
+      "get": {
+        "operationId": "conjunctions_conjunctions_get",
+        "parameters": [
+          {
+            "description": "TCA from, UTC if no zone",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "TCA from, UTC if no zone",
+              "title": "From"
+            }
+          },
+          {
+            "description": "TCA to, UTC if no zone",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "TCA to, UTC if no zone",
+              "title": "To"
+            }
+          },
+          {
+            "description": "miss distance",
+            "in": "query",
+            "name": "max_km",
+            "required": false,
+            "schema": {
+              "default": 5.0,
+              "description": "miss distance",
+              "exclusiveMinimum": 0,
+              "maximum": 5.0,
+              "title": "Max Km",
+              "type": "number"
+            }
+          },
+          {
+            "description": "pair kind, e.g. 'Starlink / uncontrolled'",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "pair kind, e.g. 'Starlink / uncontrolled'",
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "either side",
+            "in": "query",
+            "name": "object",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "either side",
+              "title": "Object"
+            }
+          },
+          {
+            "description": "include passes within a constellation (ADR-0011)",
+            "in": "query",
+            "name": "constellations",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "include passes within a constellation (ADR-0011)",
+              "title": "Constellations",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Approaches"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "no screening in the lake yet"
+          }
+        },
+        "summary": "Conjunctions"
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/objects/{norad_id}": {
+      "get": {
+        "operationId": "space_object_objects__norad_id__get",
+        "parameters": [
+          {
+            "description": "catalog number",
+            "in": "path",
+            "name": "norad_id",
+            "required": true,
+            "schema": {
+              "description": "catalog number",
+              "minimum": 1,
+              "title": "Norad Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceObject"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "unknown object"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Space Object"
+      }
+    },
+    "/objects/{norad_id}/position": {
+      "get": {
+        "operationId": "object_position_objects__norad_id__position_get",
+        "parameters": [
+          {
+            "description": "catalog number",
+            "in": "path",
+            "name": "norad_id",
+            "required": true,
+            "schema": {
+              "description": "catalog number",
+              "minimum": 1,
+              "title": "Norad Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "UTC if no zone; default now",
+            "in": "query",
+            "name": "t",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "UTC if no zone; default now",
+              "title": "T"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectPosition"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "not in the latest catalog"
+          },
+          "422": {
+            "description": "no meaningful position at that time"
+          }
+        },
+        "summary": "Object Position"
+      }
+    },
+    "/population": {
+      "get": {
+        "operationId": "population_population_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PopulationAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "description": "no population analysis yet"
+          }
+        },
+        "summary": "Population"
+      }
+    },
+    "/space-weather/latest": {
+      "get": {
+        "operationId": "space_weather_space_weather_latest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceWeather"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "description": "QuestDB is not reachable"
+          }
+        },
+        "summary": "Space Weather"
+      }
+    }
+  }
+}

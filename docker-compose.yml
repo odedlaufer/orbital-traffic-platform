@@ -202,6 +202,33 @@ services:
     <<: *space-weather
     command: ["spaceweather.consumer"]
 
+  # ------------------------------------------------------------------ serve
+  # The API (ADR-0015): reads lakeFS and QuestDB, writes nothing. Localhost only.
+  api:
+    image: otp-pipeline:dev
+    profiles: [serve]
+    init: true
+    env_file: .env
+    environment:
+      LAKEFS_ENDPOINT: http://lakefs:8000
+      QUESTDB_URL: http://questdb:9000
+    command: ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8081"]
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      lakefs:
+        condition: service_healthy
+      questdb:
+        condition: service_healthy
+    healthcheck:
+      # The image has no curl; /health answers as soon as the process runs, catalog or not.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
   # ------------------------------------------------------------------ jobs
   # One-shot pipeline runs (`make job ARGS=...`); Kestra runs the same image.
   pipeline:
