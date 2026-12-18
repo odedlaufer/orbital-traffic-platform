@@ -174,6 +174,7 @@ def choose_elements(
 class Comparison:
     events: pa.Table  # one row per SOCRATES event in the window
     extra: pa.Table  # ours that SOCRATES does not list
+    approaches: pa.Table  # all of ours, to SEARCH_KM
     summary: dict[str, Any]
 
 
@@ -229,9 +230,14 @@ def compare(  # noqa: PLR0913
         "step_s": step_s,
         "objects": result.objects,
         "workers": result.workers,
+        "worker_peak_mb": result.worker_peak_mb,
+        "pairs": result.counts.pairs,
+        "approaches": conjunctions.filter(
+            pc.less_equal(conjunctions.column("miss_km"), pa.scalar(REPORT_KM))
+        ).num_rows,
         "seconds": result.seconds,
     }
-    return Comparison(_utc(matched), _utc(extra), summary)
+    return Comparison(_utc(matched), _utc(extra), conjunctions, summary)
 
 
 def _utc(table: pa.Table) -> pa.Table:
@@ -246,7 +252,7 @@ def summarise(matched: pa.Table, extra: pa.Table) -> dict[str, Any]:
 
     outcome = np.array(matched.column("outcome").to_pylist(), dtype=object)
     # An event with an object that we do not know has no `same_elements`.
-    same = np.array([bool(value) for value in matched.column("same_elements").to_pylist()])
+    same = np.array([bool(x) for x in matched.column("same_elements").to_pylist()], dtype=np.bool_)
     found, near, missed = (outcome == name for name in ("found", "found beyond 5 km", "missed"))
     compared = found | near | missed
     close = same & (found | near)
@@ -294,9 +300,13 @@ def newest_report(client: CelesTrakClient, folder: Path = REPORTS) -> tuple[byte
         )
         folder.mkdir(parents=True, exist_ok=True)
         atomic_write(folder / f"{snapshot_id(written)}.csv", outcome.body)
+    return saved_report(folder)
+
+
+def saved_report(folder: Path = REPORTS) -> tuple[bytes, datetime]:
     files = sorted(folder.glob("*.csv"))
     if not files:
-        raise AnalyticsError("no SOCRATES report yet, and CelesTrak was asked a short time ago")
+        raise AnalyticsError("no SOCRATES report yet, run `make validate-socrates`")
     written = datetime.strptime(files[-1].stem, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
     return files[-1].read_bytes(), written
 

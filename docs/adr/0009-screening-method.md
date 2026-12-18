@@ -59,8 +59,8 @@ the straight-line assumption and a fifth of the pairs in memory.
 
 - One core meets the 30-minute target. Ray is used for speed-up and scaling (BM-2), not to make
   the screening possible.
-- ADR-0004 still sets the reported threshold after the comparison with SOCRATES; BM-4 repeats the
-  step-size comparison on real data.
+- The comparison with SOCRATES confirms the step and the distances
+  ([ADR-0004](0004-screening-parameters.md)).
 - SGP4 can report no error for an object that has come down and still give it a speed of millions of
   km/s. The search distance follows the two fastest objects, so a single one of them would pair
   every object with every other one (7 GB per worker). Objects above escape speed are left out of

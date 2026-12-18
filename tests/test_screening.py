@@ -289,7 +289,7 @@ def test_ray_gives_the_same_result_as_one_core() -> None:
 
 
 def test_steps_are_split_without_gaps_or_overlap() -> None:
-    ranges = split(8_641)
+    ranges = split(8_641, 240)
 
     assert [step for r in ranges for step in r] == list(range(8_641))
     assert len(ranges) == 37

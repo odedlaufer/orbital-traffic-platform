@@ -19,7 +19,7 @@ import ray
 
 from screening.engine import Catalog, Counts, Screener, Settings, deduplicate
 
-STEPS_PER_TASK = 240  # two hours of 30 s steps: a few seconds of work
+TASK_HOURS = 2.0  # a few seconds of work
 TASK_RETRIES = 3
 
 
@@ -51,7 +51,7 @@ def _peak_mb() -> float:
     return peak / (1e6 if sys.platform == "darwin" else 1e3)
 
 
-def split(steps: int, size: int = STEPS_PER_TASK) -> list[range]:
+def split(steps: int, size: int) -> list[range]:
     return [range(first, min(first + size, steps)) for first in range(0, steps, size)]
 
 
@@ -59,13 +59,13 @@ def screen(
     elements: pa.Table,
     settings: Settings,
     workers: int | None = None,
-    steps_per_task: int = STEPS_PER_TASK,
+    task_hours: float = TASK_HOURS,
 ) -> Screening:
     """Screen `elements` over the whole horizon on `workers` cores (default: all)."""
     workers = workers or os.cpu_count() or 1
     started = time.perf_counter()
     catalog = Catalog.from_table(elements)
-    ranges = split(settings.steps, steps_per_task)
+    ranges = split(settings.steps, round(task_hours * 3600 / settings.step_s))
     if workers == 1:
         results = [screen_range(catalog, settings, steps) for steps in ranges]
     else:

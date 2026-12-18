@@ -9,7 +9,7 @@
 - **BM-5** Size of the catalog: random samples, 12 hours on one core.
 
 Nothing is published. The numbers are printed and written to `reports/data/benchmarks.csv`.
-BM-4 (step size against recall) needs the SOCRATES reports and follows with them.
+BM-4 (step size against recall) needs a SOCRATES report: `validation/step_size.py`.
 """
 
 from __future__ import annotations
@@ -230,8 +230,7 @@ def worker_counts(elements: pa.Table, settings: Settings) -> Iterator[Row]:
 def task_sizes(elements: pa.Table, settings: Settings) -> Iterator[Row]:
     reference: Screening | None = None
     for hours in TASK_HOURS:
-        steps = round(hours * 3600 / settings.step_s)
-        result = screen(elements, settings, steps_per_task=steps)
+        result = screen(elements, settings, task_hours=hours)
         reference = reference or result
         _same(result, reference, f"{hours} h per task")
         yield Row(
