@@ -133,6 +133,7 @@ curl localhost:8081/space-weather/latest
 - [Comparison with SOCRATES](docs/validation.md)
 - [Benchmarks](docs/benchmarks.md)
 - [Data sources](docs/data-sources.md): rate limits and how the code keeps them
+- [Runbook](docs/runbook.md): what to do when something goes wrong
 
 ## Data use
 
