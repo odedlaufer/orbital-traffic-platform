@@ -1,0 +1,23 @@
+[package]
+name = "propagate"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+description = "SGP4 for the whole catalog at once, for the globe (ADR-0016)"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sgp4 = { version = "=2.4.0", default-features = false, features = ["std"] }
+wasm-bindgen = "=0.2.130"
+
+[dev-dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

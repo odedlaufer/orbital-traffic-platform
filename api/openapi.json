@@ -210,6 +210,132 @@
         "title": "Elements",
         "type": "object"
       },
+      "GlobeCatalog": {
+        "description": "Columns of equal length, one entry per object of the latest catalog.",
+        "properties": {
+          "arg_perigee": {
+            "description": "degrees",
+            "items": {
+              "type": "number"
+            },
+            "title": "Arg Perigee",
+            "type": "array"
+          },
+          "bstar": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Bstar",
+            "type": "array"
+          },
+          "catalog": {
+            "title": "Catalog",
+            "type": "string"
+          },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "down_unix_s": {
+            "description": "when the object came down (ADR-0016)",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Down Unix S",
+            "type": "array"
+          },
+          "eccentricity": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Eccentricity",
+            "type": "array"
+          },
+          "epoch_unix_s": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Epoch Unix S",
+            "type": "array"
+          },
+          "inclination": {
+            "description": "degrees",
+            "items": {
+              "type": "number"
+            },
+            "title": "Inclination",
+            "type": "array"
+          },
+          "mean_anomaly": {
+            "description": "degrees",
+            "items": {
+              "type": "number"
+            },
+            "title": "Mean Anomaly",
+            "type": "array"
+          },
+          "mean_motion": {
+            "description": "revolutions per day",
+            "items": {
+              "type": "number"
+            },
+            "title": "Mean Motion",
+            "type": "array"
+          },
+          "norad_id": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Norad Id",
+            "type": "array"
+          },
+          "object_type": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Object Type",
+            "type": "array"
+          },
+          "raan": {
+            "description": "degrees",
+            "items": {
+              "type": "number"
+            },
+            "title": "Raan",
+            "type": "array"
+          },
+          "ut1_minus_utc_s": {
+            "description": "to turn sidereal time into Earth rotation",
+            "title": "Ut1 Minus Utc S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "commit",
+          "catalog",
+          "ut1_minus_utc_s",
+          "norad_id",
+          "object_type",
+          "epoch_unix_s",
+          "down_unix_s",
+          "mean_motion",
+          "eccentricity",
+          "inclination",
+          "raan",
+          "arg_perigee",
+          "mean_anomaly",
+          "bstar"
+        ],
+        "title": "GlobeCatalog",
+        "type": "object"
+      },
       "Group": {
         "properties": {
           "active_payloads": {
@@ -964,6 +1090,25 @@
           }
         },
         "summary": "Conjunctions"
+      }
+    },
+    "/globe/catalog": {
+      "get": {
+        "description": "Element sets for the propagator in the browser (ADR-0016), built once per commit.",
+        "operationId": "globe_catalog_globe_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlobeCatalog"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Globe Catalog"
       }
     },
     "/health": {

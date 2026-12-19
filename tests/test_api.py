@@ -259,10 +259,10 @@ def test_no_position_far_from_the_epoch(client: TestClient) -> None:
     assert "more than 14 days from the epoch" in detail
 
 
-def test_no_position_when_sgp4_fails(client: TestClient) -> None:
+def test_no_position_after_coming_down(client: TestClient) -> None:
     detail = get(client, "/objects/99001/position?t=2026-12-16T06:00:00Z", 422)["detail"]
 
-    assert detail.startswith("SGP4: ")
+    assert detail == "the object came down by 2026-12-15 07:00 UTC"
 
 
 def test_no_position_for_an_object_without_elements(client: TestClient) -> None:
@@ -313,6 +313,22 @@ def test_no_screening_yet() -> None:
     with TestClient(app) as client:
         assert get(client, "/conjunctions", 503)["detail"] == "no screening in the lake yet"
         assert get(client, "/health")["screening_catalog"] is None
+
+
+def test_globe_catalog_as_columns(client: TestClient) -> None:
+    response = client.get("/globe/catalog")
+
+    assert response.headers[COMMIT_HEADER] == "c1"
+    body = response.json()
+    assert (body["commit"], body["catalog"]) == ("c1", "20261215T080000Z")
+    columns = {k: v for k, v in body.items() if isinstance(v, list)}
+    assert {len(v) for v in columns.values()} == {4}
+    rows = {n: i for i, n in enumerate(body["norad_id"])}
+    assert body["object_type"][rows[25544]] == "PAY"
+    assert body["epoch_unix_s"][rows[25544]] == START.timestamp() - 2 * 3600
+    assert body["down_unix_s"][rows[25544]] is None
+    assert body["down_unix_s"][rows[99001]] == datetime(2026, 12, 15, 7, tzinfo=UTC).timestamp()
+    assert 0 < body["ut1_minus_utc_s"] < 0.9
 
 
 # ---------------------------------------------------------------- population and weather
