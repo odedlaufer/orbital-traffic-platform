@@ -33,7 +33,9 @@ globe runs locally against the local API and is not published with its data.
   fails or the perigee of the osculating orbit is below the surface.
 - **The WebAssembly is built and tested on GitHub** (`.github/workflows/globe.yml`, free for a public
   repository), against the same reference in Node. Neither Rust nor its build output is needed on the
-  laptop.
+  laptop. After a merge to `main` that changes it, the checked build is published as a release,
+  `propagate-<commit>`, with the SHA-256 of its two files; the API image downloads one pinned release
+  and checks those sums.
 - **CesiumJS draws the globe** (the next pull request).
 
 ## Deviations from the PRD

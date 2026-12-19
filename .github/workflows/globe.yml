@@ -2,6 +2,8 @@ name: globe
 
 # Builds the globe's propagator as WebAssembly and checks it against the Python positions
 # (ADR-0016). It runs on GitHub, so neither Rust nor its build output is needed on a laptop.
+# After a merge to main, the checked build is published as a release, `propagate-<commit>`, with
+# the SHA-256 of its files; the API image downloads a pinned one.
 on:
   pull_request:
     paths:
@@ -19,7 +21,7 @@ permissions:
 
 concurrency:
   group: globe-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # never stop a release halfway
 
 env:
   RUSTUP_TOOLCHAIN: "1.97.0"
@@ -62,3 +64,52 @@ jobs:
 
       - name: WebAssembly against the Python positions
         run: node tests/wasm_check.mjs pkg-node
+
+  release:
+    name: release
+    needs: propagator
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the release
+    defaults:
+      run:
+        working-directory: globe/propagate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal \
+            --target wasm32-unknown-unknown
+          cargo install wasm-bindgen-cli --version "$WASM_BINDGEN" --locked
+
+      - name: Build WebAssembly
+        run: |
+          cargo build --locked --release --lib --target wasm32-unknown-unknown
+          wasm-bindgen --target nodejs --out-dir pkg-node \
+            target/wasm32-unknown-unknown/release/propagate.wasm
+          wasm-bindgen --target web --out-dir pkg \
+            target/wasm32-unknown-unknown/release/propagate.wasm
+
+      - name: The released files against the Python positions
+        run: node tests/wasm_check.mjs pkg-node
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="propagate-${GITHUB_SHA::12}"
+          if gh release view "$tag" > /dev/null 2>&1; then echo "$tag exists"; exit 0; fi
+          sums="$(cd pkg && sha256sum propagate.js propagate_bg.wasm)"
+          echo "$sums"
+          gh release create "$tag" pkg/propagate.js pkg/propagate_bg.wasm \
+            --target "$GITHUB_SHA" --latest=false --title "$tag" \
+            --notes "Propagator of the globe (ADR-0016), built and checked from $GITHUB_SHA.
+
+          SHA-256:
+
+          \`\`\`
+          $sums
+          \`\`\`"
