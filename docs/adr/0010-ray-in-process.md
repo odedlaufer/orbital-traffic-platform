@@ -20,6 +20,9 @@ The screening starts a local Ray instance, uses it and stops it.
   of a run gave the same result.
 - Results do not depend on the number of workers, which a test checks. `WORKERS=1` runs without
   Ray.
+- A task whose worker Ray's memory monitor kills is not run again (`RAY_task_oom_retries=0`); the
+  run fails within seconds. Ray's default repeats such a task without end and ignores
+  `max_retries`. A worker that dies otherwise is still run again, which a test checks.
 - Ray's packaging of the project folder for remote workers is turned off: workers run on the same
   machine, and the folder holds `data/` and `.env`. Its telemetry is turned off too.
 
@@ -42,6 +45,12 @@ The screening starts a local Ray instance, uses it and stops it.
 - The same 72 hours took 36 seconds on 14 workers of the laptop, 5.4 times faster than one core.
   The curve is in the [benchmarks](../benchmarks.md): beyond 8 workers there is little to gain.
 - The `screening` flow starts it in a container after every `catalog.merged` event (FR-SCR1), with
-  4 workers. A catalog of 29,385 objects then needs about 1.7 GB of memory.
+  2 workers since 2026-12-19. With 4 workers, a catalog of 29,385 objects needed about 1.7 GB. On
+  2026-12-19, with the API running too, runs with 4 workers had processes killed for lack of memory
+  in Docker's 6 GB (Ray's memory monitor named in the log of one, Docker's out-of-memory mark on the
+  others). They did not end and held their memory; Docker stopped answering on some ports until
+  they were stopped. Ray's default, reproduced while writing the test, repeats such a task without end.
+- The task has a time limit of 20 minutes, after which Kestra fails it. Whether Kestra also stops
+  the container is not documented; the change above makes the run itself end.
 - There is no Ray dashboard between runs. `gold/screening_runs` keeps runtime, workers and counts
   of every run (FR-SCR7) until `ops_runs` exists.

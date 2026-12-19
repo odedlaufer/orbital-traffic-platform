@@ -3,6 +3,9 @@
 The steps are cut into ranges and every range is one Ray task. The catalog is put into Ray's
 object store once and shared by all tasks. A task whose worker dies is run again by Ray; because a
 range always gives the same result, so does the whole run.
+
+A task whose worker Ray's memory monitor kills is not run again: Ray would repeat it forever,
+whatever `max_retries` says, and the run would never end. The run fails instead, within seconds.
 """
 
 from __future__ import annotations
@@ -20,7 +23,9 @@ import ray
 from screening.engine import Catalog, Counts, Screener, Settings, deduplicate
 
 TASK_HOURS = 2.0  # a few seconds of work
-TASK_RETRIES = 3
+TASK_RETRIES = 3  # a worker that dies, e.g. killed from outside
+# Ray retries a task its memory monitor killed without limit (docs: OOM prevention); 0: no retry.
+OOM_RETRIES = "0"
 
 
 @dataclass(frozen=True)
@@ -83,6 +88,7 @@ def screen(
 def _with_ray(
     catalog: Catalog, settings: Settings, ranges: list[range], workers: int
 ) -> list[RangeResult]:
+    os.environ.setdefault("RAY_task_oom_retries", OOM_RETRIES)  # read when Ray starts
     ray.init(
         num_cpus=workers,
         include_dashboard=False,

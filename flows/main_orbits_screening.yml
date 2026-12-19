@@ -3,8 +3,9 @@ namespace: orbits
 description: |
   Screens the newest catalog for close approaches when one is merged into main (FR-SCR1).
   Every `catalog.merged` event on NATS starts an execution; a catalog that was screened before is
-  skipped, e.g. after a SATCAT merge. Runs in the pipeline image on 4 cores, to leave the laptop
-  usable; exit code 1 means that a check blocked the result.
+  skipped, e.g. after a SATCAT merge. Runs in the pipeline image on 2 cores: with 4, Ray ran out
+  of memory in Docker next to the other services (ADR-0010). Exit code 1 means that a check blocked
+  the result.
 
 # Events of the integration tests use the same subject with other repositories. They cannot be
 # filtered with `when` on the trigger: Kestra evaluates that before it has received a message.
@@ -15,6 +16,7 @@ concurrency:
 tasks:
   - id: run
     type: io.kestra.plugin.scripts.shell.Commands
+    timeout: PT20M  # a run takes about two minutes; Kestra stops a task after this and fails it
     runIf: "{{ fromJson(trigger.data).repository == 'orbits' }}"
     containerImage: otp-pipeline:dev
     taskRunner:
@@ -28,7 +30,7 @@ tasks:
       LAKEFS_ENDPOINT: http://lakefs:8000
       NATS_URL: nats://nats:4222
     commands:
-      - cd /app && python -m screening.run --if-new --workers 4
+      - cd /app && python -m screening.run --if-new --workers 2
 
 triggers:
   - id: catalog_merged
