@@ -51,6 +51,7 @@ The screening starts a local Ray instance, uses it and stops it.
   others). They did not end and held their memory; Docker stopped answering on some ports until
   they were stopped. Ray's default, reproduced while writing the test, repeats such a task without end.
 - The task has a time limit of 20 minutes, after which Kestra fails it. Whether Kestra also stops
-  the container is not documented; the change above makes the run itself end.
+  the container is not documented; the change above makes the run itself end. Runs that Kestra
+  still held afterwards: [runbook](../runbook.md).
 - There is no Ray dashboard between runs. `gold/screening_runs` keeps runtime, workers and counts
   of every run (FR-SCR7) until `ops_runs` exists.
