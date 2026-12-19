@@ -20,3 +20,4 @@ File name: `NNNN-short-title.md`. Status: `Proposed`, `Accepted`, `Superseded by
 | [0013](0013-storm-impact-method.md) | Measuring how storms pull objects down | Accepted |
 | [0014](0014-manoeuvre-detection.md) | Finding manoeuvres, with debris as the test | Accepted |
 | [0015](0015-api.md) | The API answers from one lakeFS commit held in memory | Accepted |
+| [0016](0016-globe-propagator.md) | The globe computes positions in the browser, in Rust compiled to WebAssembly | Accepted |

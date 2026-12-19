@@ -17,6 +17,7 @@ import anyio
 import httpx
 import lakefs
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
 
 from api.positions import NoPositionError, position, speed
@@ -202,6 +203,25 @@ class SpaceWeather(BaseModel):
     alerts: list[Alert]
 
 
+class GlobeCatalog(BaseModel):
+    """Columns of equal length, one entry per object of the latest catalog."""
+
+    commit: str
+    catalog: str
+    ut1_minus_utc_s: float = Field(description="to turn sidereal time into Earth rotation")
+    norad_id: list[int]
+    object_type: list[str]
+    epoch_unix_s: list[float]
+    down_unix_s: list[float | None] = Field(description="when the object came down (ADR-0016)")
+    mean_motion: list[float] = Field(description="revolutions per day")
+    eccentricity: list[float]
+    inclination: list[float] = Field(description="degrees")
+    raan: list[float] = Field(description="degrees")
+    arg_perigee: list[float] = Field(description="degrees")
+    mean_anomaly: list[float] = Field(description="degrees")
+    bstar: list[float]
+
+
 class Health(BaseModel):
     serving: bool
     problem: str | None
@@ -256,6 +276,7 @@ def create_app(
         summary="Objects, positions and close approaches from public orbit data",
         lifespan=lifespan,
     )
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
 
     @app.get("/health")
     def health(request: Request) -> Health:
@@ -309,7 +330,7 @@ def create_app(
         if satellite is None or elements is None:
             raise HTTPException(404, f"object {norad_id} is not in the latest catalog")
         try:
-            where = position(satellite, elements["epoch"], when)
+            where = position(satellite, elements["epoch"], when, current.down(norad_id))
         except NoPositionError as exc:
             raise HTTPException(422, str(exc)) from exc
         return ObjectPosition(
@@ -371,6 +392,15 @@ def create_app(
                 )
                 for r in shown
             ],
+        )
+
+    @app.get("/globe/catalog", response_model=GlobeCatalog)
+    def globe_catalog(current: Current) -> Response:
+        """Element sets for the propagator in the browser (ADR-0016), built once per commit."""
+        return Response(
+            current.globe_catalog,
+            media_type="application/json",
+            headers={COMMIT_HEADER: current.commit_id},
         )
 
     @app.get("/population", responses={503: {"description": "no population analysis yet"}})

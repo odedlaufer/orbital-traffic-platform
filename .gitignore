@@ -19,6 +19,10 @@ htmlcov/
 .env.*
 !.env.example
 
+# Rust build output of the globe's propagator
+/globe/propagate/target/
+/globe/propagate/pkg*/
+
 # Local data: raw downloads are never committed
 /data/
 

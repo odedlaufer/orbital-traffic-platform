@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import io
+import json
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from functools import cached_property
 from typing import Any
 
 import lakefs
@@ -16,6 +18,7 @@ import pyarrow.parquet as pq
 from sgp4.api import Satrec
 
 from analytics.population import AnalyticsError, Inputs, read_inputs
+from api.positions import TIMESCALE, down_times
 from ingest.lake import get_object
 from screening.engine import Catalog
 
@@ -108,6 +111,14 @@ class Approaches:
         return sorted(str(k) for k in pc.unique(self.table.column("pair_kind")).to_pylist())
 
 
+def epochs(elements: pa.Table) -> list[datetime]:
+    """The `epoch` column as aware datetimes; the column has no nulls (DQ checks)."""
+    values = elements.column("epoch").to_pylist()
+    if any(value is None for value in values):
+        raise ValueError("element set without an epoch")
+    return [value for value in values if value is not None]
+
+
 def _us(when: datetime) -> int:
     return round(when.timestamp() * 1_000_000)
 
@@ -128,7 +139,8 @@ class LakeState:
     loaded_at: datetime
     _rows: dict[int, int] = field(init=False, repr=False)
     _satcat: dict[int, dict[str, Any]] = field(init=False, repr=False)
-    _satellites: dict[int, Satrec] = field(default_factory=dict, init=False, repr=False)
+    _satellites: list[Satrec] = field(init=False, repr=False)
+    _down: list[datetime | None] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         ids = self.inputs.elements.column("norad_id").to_numpy()
@@ -136,6 +148,8 @@ class LakeState:
         satcat = self.inputs.satcat
         numbers = satcat.column("norad_id").to_numpy()
         self._satcat = {int(n): row for n, row in zip(numbers, satcat.to_pylist(), strict=True)}
+        self._satellites = Catalog.from_table(self.inputs.elements).satellites()
+        self._down = down_times(self._satellites, epochs(self.inputs.elements))
 
     def elements(self, norad_id: int) -> dict[str, Any] | None:
         row = self._rows.get(norad_id)
@@ -152,18 +166,46 @@ class LakeState:
         return str(elements["object_name"]) if elements and elements["object_name"] else ""
 
     def satellite(self, norad_id: int) -> Satrec | None:
-        """The SGP4 record of the object's element set, built once."""
-        if norad_id not in self._satellites:
-            row = self._rows.get(norad_id)
-            if row is None:
-                return None
-            [record] = Catalog.from_table(self.inputs.elements.slice(row, 1)).satellites()
-            self._satellites[norad_id] = record
-        return self._satellites[norad_id]
+        """The SGP4 record of the object's element set."""
+        row = self._rows.get(norad_id)
+        return None if row is None else self._satellites[row]
+
+    def down(self, norad_id: int) -> datetime | None:
+        """When the object came down (`api.positions.down_times`), or None."""
+        row = self._rows.get(norad_id)
+        return None if row is None else self._down[row]
+
+    @property
+    def down_times(self) -> list[datetime | None]:
+        """For every row of `inputs.elements`."""
+        return self._down
 
     @property
     def objects(self) -> int:
         return len(self._rows)
+
+    @cached_property
+    def globe_catalog(self) -> bytes:
+        """The element sets as columns for the propagator in the browser (ADR-0016), as JSON."""
+        elements = self.inputs.elements
+        ids = [int(n) for n in elements.column("norad_id").to_numpy()]
+        types = [(self._satcat.get(n) or {}).get("object_type") or "UNK" for n in ids]
+        columns = {
+            name: elements.column(name).to_pylist()
+            for name in ("mean_motion", "eccentricity", "inclination", "raan", "arg_perigee",
+                         "mean_anomaly", "bstar")
+        }  # fmt: skip
+        body = {
+            "commit": self.commit_id,
+            "catalog": self.inputs.gp_snapshot,
+            "ut1_minus_utc_s": float(TIMESCALE.from_datetime(self.loaded_at).dut1),
+            "norad_id": ids,
+            "object_type": types,
+            "epoch_unix_s": [e.timestamp() for e in epochs(elements)],
+            "down_unix_s": [None if d is None else d.timestamp() for d in self._down],
+            **columns,
+        }
+        return json.dumps(body, separators=(",", ":")).encode()
 
 
 def load_state(ref: lakefs.Reference, commit_id: str, now: datetime) -> LakeState:
