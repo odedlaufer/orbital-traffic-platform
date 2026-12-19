@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
+import os
+import sys
+import time
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
 import pytest
+import ray
 from scipy.optimize import least_squares
 from sgp4.api import jday
 from skyfield.api import EarthSatellite, load
 
 from analytics.population import Inputs
 from ingest.omm import parse_omm
+from screening import parallel as parallel_module
 from screening.engine import (
     CONJUNCTION_SCHEMA,
     Catalog,
@@ -25,7 +31,7 @@ from screening.engine import (
     deduplicate,
 )
 from screening.pairs import label_pairs
-from screening.parallel import Screening, screen, split
+from screening.parallel import RangeResult, Screening, screen, screen_range, split
 from screening.publish import check_conjunctions, conjunction_stats
 from screening.run import print_screening, select_objects
 from tests.factories import omm_record
@@ -286,6 +292,43 @@ def test_ray_gives_the_same_result_as_one_core() -> None:
     assert parallel.counts == alone.counts
     assert alone.conjunctions.num_rows > 30
     assert (alone.workers, parallel.workers) == (1, 2)
+
+
+def test_a_dead_worker_is_run_again_with_the_same_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    table = elements(*crowded_shell(150))
+    settings = Settings(START, hours=48, report_km=15.0)
+    alone = screen(table, settings, workers=1)
+    died = tmp_path / "died"
+
+    def dies_once(catalog: Catalog, settings: Settings, steps: range) -> RangeResult:
+        if not died.exists():
+            died.touch()
+            os._exit(1)  # the worker process ends, as if killed
+        return screen_range(catalog, settings, steps)
+
+    monkeypatch.setattr(parallel_module, "screen_range", dies_once)
+    parallel = screen(table, settings, workers=2)
+
+    assert died.exists()
+    assert parallel.conjunctions.equals(alone.conjunctions)
+    assert parallel.counts == alone.counts
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="Ray's memory monitor runs on Linux only, as in Docker"
+)
+def test_the_run_fails_when_ray_kills_workers_for_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RAY_memory_usage_threshold", "0.01")  # every worker is over the limit
+    monkeypatch.delenv("RAY_task_oom_retries", raising=False)
+    table = elements(*crowded_shell(150))
+    started = time.perf_counter()
+
+    with pytest.raises(ray.exceptions.OutOfMemoryError):
+        screen(table, Settings(START, hours=5, report_km=15.0), workers=2)
+
+    assert time.perf_counter() - started < 60  # Ray's default: repeated without end
 
 
 def test_steps_are_split_without_gaps_or_overlap() -> None:
