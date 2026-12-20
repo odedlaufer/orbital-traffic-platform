@@ -54,15 +54,24 @@ reports a result; when a worker is lost, it resubmits the task
    for run in sys.argv[1:]:
        r = httpx.delete(f"http://127.0.0.1:8080/api/v1/main/executions/{run}", auth=auth, timeout=30)
        print(run, r.status_code, r.text[:200])
+   r = httpx.put("http://127.0.0.1:8080/api/v1/main/concurrency-limit", json={"namespace": "orbits", "flowId": "screening", "running": 0}, auth=auth, timeout=30)
+   print("concurrency", r.status_code, r.text[:200])
    PY
    ```
 
-   Each run answers 204. The password is read from `.env` and never appears on the command line.
+   Each run answers 204, and the counter 200. The password is read from `.env` and never appears
+   on the command line. The counter matters: a deleted run keeps its place in the flow's
+   concurrency limit of 1, so every later screening waits in QUEUED for good
+   ([Kestra: concurrency](https://kestra.io/docs/workflow-components/concurrency)). Seen on
+   2026-12-20: seven screenings queued for 13 hours after the runs above were deleted, until the
+   counter was set to 0. Queued runs do not start from that alone; each later run lets one through,
+   and those find their catalog screened and stop. The alert "Catalog not screened" opens 45
+   minutes after a merged catalog has no screening.
 
 3. Screen the newest catalog by hand, as Kestra would, if it was not screened:
 
    ```sh
-   make job ARGS="screening.run --if-new --workers 2"
+   make job ARGS="screening.run --if-new --workers 1"
    ```
 
 **What did not work** (Kestra 2.0.13)
@@ -71,3 +80,15 @@ reports a result; when a worker is lost, it resubmits the task
   every task run has finished, and these task runs never reported a result.
 - Changing the state of the run or of its task: refused with 409, "execution must be terminated and
   not killed".
+
+## Gaps after the laptop slept
+
+Nothing runs while the computer sleeps, for example with the lid closed. After it wakes, the solar
+wind and catalog alerts open for the missed time, and they close by themselves once the poller and
+the next ingest have run. The SWPC solar wind files hold the last 24 hours, so the first poll fills a
+shorter gap; minutes missed beyond 24 hours stay missing and count against space weather completeness
+in `make demo`. To catch up on the catalog at once:
+
+```sh
+make pipeline
+```

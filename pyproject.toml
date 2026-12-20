@@ -81,7 +81,7 @@ max-args = 6  # ingest entry points take keyword-only collaborators (client, rep
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["ingest", "validate", "analytics", "screening", "spaceweather", "validation", "api", "globe", "alerts", "tests"]
+packages = ["ingest", "validate", "analytics", "screening", "spaceweather", "validation", "api", "globe", "alerts", "demo", "tests"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]

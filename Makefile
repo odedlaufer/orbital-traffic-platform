@@ -4,7 +4,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose --profile lake --profile stream --profile orchestrate --profile serve
 export OTP_HOME := $(CURDIR)
 
-.PHONY: help setup lint format typecheck test test-integration chaos alerts check env up down ps logs lake-init ingest validate publish cleanup
+.PHONY: help setup lint format typecheck test test-integration chaos alerts demo check env up up-test down ps logs lake-init ingest validate publish cleanup
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -38,6 +38,9 @@ chaos: .env ## Fault tests CH-1 to CH-5, unit and integration (make up first; do
 alerts: ## Open alerts and the changes of the last 24 hours (Kestra checks every 5 minutes)
 	@uv run --frozen python -m alerts.check --show
 
+demo: .env ## The SLOs of the PRD, measured on the running platform (make up first)
+	@uv run --frozen python -m demo.slos
+
 check: lint typecheck test ## Lint, type check and test
 
 # ---------------------------------------------------------------- platform
@@ -60,6 +63,9 @@ env: .env ## Generate .env with random local secrets (kept if it exists)
 
 up: .env image ## Start the platform and wait until healthy
 	$(COMPOSE) up -d --wait --wait-timeout 180
+
+up-test: .env image ## Start only what the integration tests use: lake and stream, no Kestra (CI)
+	docker compose --profile lake --profile stream up -d --wait --wait-timeout 180
 
 # Everything of ours joins this network, including the task containers Kestra starts (flows/*.yml).
 NETWORK := orbital-traffic-platform_default

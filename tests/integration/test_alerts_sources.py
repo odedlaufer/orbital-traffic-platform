@@ -10,8 +10,9 @@ from datetime import UTC, datetime, timedelta
 import lakefs
 import pytest
 
-from alerts.check import blocked_branches, last_catalog_merge, space_weather_now
+from alerts.check import blocked_branches, last_catalog_merge, space_weather_now, unscreened_catalog
 from ingest.lake import put_object
+from screening.tables import table_path
 from spaceweather.store import SCHEMA, Store
 
 pytestmark = pytest.mark.integration
@@ -98,3 +99,23 @@ def test_newest_solar_wind_row_and_kp(store: Store) -> None:
         time.sleep(0.1)
     assert newest == NOW - timedelta(minutes=3)
     assert latest_kp == (NOW - timedelta(hours=3), 5.33)
+
+
+def test_newest_catalog_without_a_screening(repo: lakefs.Repository) -> None:
+    main = repo.branch("main")
+    assert unscreened_catalog(repo) is None
+
+    for stamp in ("20261220T080000Z", "20261220T100000Z"):
+        catalog = repo.branch(f"ingest-spacetrack-{stamp}").create(source_reference="main")
+        commit(catalog, f"bronze/gp/spacetrack-gp/{stamp}.json", {"run_id": catalog.id})
+        catalog.merge_into(
+            main, message="publish", metadata={"run_id": catalog.id, "report": "r.json"}
+        )
+    commit(main, table_path("screening_runs", "20261220T080000Z"), {"run_id": "screening-a"})
+
+    found = unscreened_catalog(repo)
+    assert found is not None
+    assert found[1] == "20261220T100000Z"
+
+    commit(main, table_path("screening_runs", "20261220T100000Z"), {"run_id": "screening-b"})
+    assert unscreened_catalog(repo) is None

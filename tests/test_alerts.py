@@ -11,6 +11,7 @@ from alerts.check import (
     AlertLog,
     Blockable,
     Sources,
+    catalog_not_screened,
     catalog_stale,
     check,
     load,
@@ -151,6 +152,7 @@ def test_a_source_that_cannot_be_read_is_an_alert_and_the_others_still_run() -> 
         last_merge=lambda: NOW - timedelta(hours=1),
         blocked=down,
         marker=lambda: None,
+        unscreened=lambda: None,
         sources=lambda: [],
         space_weather=lambda: (NOW - timedelta(minutes=30), (NOW, 6.0)),
     )
@@ -195,3 +197,11 @@ def test_screening_marker_round_trip(tmp_path: Path) -> None:
     write_marker(finished, path)
     assert read_marker(path) == finished
     assert finished.seconds == 120.0
+
+
+def test_a_catalog_not_screened_45_minutes_after_its_merge() -> None:
+    assert catalog_not_screened(None, NOW) == []
+    assert catalog_not_screened((NOW - timedelta(minutes=44), "20261220T112000Z"), NOW) == []
+    [alert] = catalog_not_screened((NOW - timedelta(hours=13), "20261220T000000Z"), NOW)
+    assert (alert.name, alert.subject) == ("Catalog not screened", "catalog 20261220T000000Z")
+    assert alert.detail.startswith("merged ") and alert.detail.endswith("see docs/runbook.md")

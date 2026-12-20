@@ -28,6 +28,13 @@ Alerts are checked and kept on the laptop; nothing is sent anywhere.
   | Space weather gap | No new solar wind row for 10 minutes | QuestDB |
   | Storm | Kp of 5 or more (informational) | QuestDB |
 
+  One more since 2026-12-20, because screenings that Kestra held in QUEUED never started, so
+  "Screening slow" never saw them ([runbook](../runbook.md)):
+
+  | Alert | Holds when | Read from |
+  | --- | --- | --- |
+  | Catalog not screened | The newest merged catalog has no screening 45 minutes after its merge | lakeFS: newest catalog snapshot on `main` and `gold/screening_runs` |
+
 - **A source that cannot be read is an alert too** ("Check failed"), so that a lake that is down does
   not look like a quiet one.
 - **An alert opens when it first holds and clears when it no longer does.** Open alerts and the last

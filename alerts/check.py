@@ -1,6 +1,7 @@
 """The platform's alerts (PRD 7.4), kept on the laptop (ADR-0017).
 
-`python -m alerts.check` runs the six checks of the PRD, every 5 minutes from Kestra. An alert
+`python -m alerts.check` runs the six checks of the PRD and one for a merged catalog that was not
+screened, every 5 minutes from Kestra. An alert
 opens when its condition first holds and clears when it no longer does; open alerts and the
 history of openings and clearings are kept in `data/state/alerts.json`. `--show` prints them
 (`make alerts`), and the API serves them at `/alerts`.
@@ -18,24 +19,28 @@ import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import lakefs
 from pydantic import BaseModel, Field
 
+from ingest.bronze import latest_bronze_path
 from ingest.celestrak import DEFAULT_STATE_PATH as CELESTRAK_STATE
 from ingest.lake import LakeSettings, ensure_repository, make_client
 from ingest.sources import SourceState
 from ingest.spacetrack import DEFAULT_STATE_PATH as SPACETRACK_STATE
+from ingest.spacetrack import GP_SUBJECT
 from ingest.spacetrack import HISTORY_STATE_PATH as HISTORY_STATE
 from screening.marker import DEFAULT_PATH as SCREENING_STATE
 from screening.marker import ScreeningMarker
 from screening.marker import read as read_marker
+from screening.tables import table_path
 from spaceweather.store import Store
 
 LOG_PATH = Path("data/state/alerts.json")
 STALE_AFTER = timedelta(hours=6)
 SLOW_AFTER = timedelta(minutes=30)
+UNSCREENED_AFTER = timedelta(minutes=45)  # a screening takes about 4 minutes
 GAP_AFTER = timedelta(minutes=10)
 STORM_KP = 5.0
 HISTORY = 500  # events kept in the log
@@ -96,6 +101,17 @@ def screening_slow(marker: ScreeningMarker | None, now: datetime) -> list[Alert]
             )
         ]
     return []
+
+
+def catalog_not_screened(unscreened: tuple[datetime, str] | None, now: datetime) -> list[Alert]:
+    """The newest catalog was merged a while ago and has no screening: none ran or none finished."""
+    if unscreened is None:
+        return []
+    merged, snapshot = unscreened
+    if now - merged <= UNSCREENED_AFTER:
+        return []
+    detail = f"merged {_ago(merged, now)} and not screened; see docs/runbook.md"
+    return [Alert("Catalog not screened", f"catalog {snapshot}", detail)]
 
 
 @dataclass(frozen=True)
@@ -233,6 +249,20 @@ def last_catalog_merge(
     return None
 
 
+def unscreened_catalog(repo: lakefs.Repository | None = None) -> tuple[datetime, str] | None:
+    """When the newest catalog was merged and its snapshot, if main has no screening of it."""
+    repo = repo or _repository()
+    merged = last_catalog_merge(repo)
+    ref = repo.ref("main")
+    path = latest_bronze_path(ref, GP_SUBJECT)
+    if merged is None or path is None:
+        return None
+    snapshot = PurePosixPath(path).name.split(".")[0]  # as screening.run names it
+    if ref.object(table_path("screening_runs", snapshot)).exists():
+        return None
+    return merged, snapshot
+
+
 def blocked_branches(repo: lakefs.Repository | None = None) -> list[str]:
     """Ingest branches with changes not on main whose last audit did not pass."""
     repo = repo or _repository()
@@ -289,6 +319,7 @@ class Sources:
     last_merge: Callable[[], datetime | None] = last_catalog_merge
     blocked: Callable[[], list[str]] = blocked_branches
     marker: Callable[[], ScreeningMarker | None] = lambda: read_marker(SCREENING_STATE)
+    unscreened: Callable[[], tuple[datetime, str] | None] = unscreened_catalog
     sources: Callable[[], list[Blockable]] = source_states
     space_weather: Callable[[], tuple[datetime | None, tuple[datetime, float] | None]] = (
         space_weather_now
@@ -308,6 +339,7 @@ def check(sources: Sources, now: datetime) -> list[Alert]:
     guarded("lakeFS: catalog merges", lambda: catalog_stale(sources.last_merge(), now))
     guarded("lakeFS: ingest branches", lambda: merge_blocked(sources.blocked()))
     guarded("screening state", lambda: screening_slow(sources.marker(), now))
+    guarded("lakeFS: screenings", lambda: catalog_not_screened(sources.unscreened(), now))
     guarded("source state", lambda: source_refusals(sources.sources()))
 
     def weather() -> list[Alert]:
