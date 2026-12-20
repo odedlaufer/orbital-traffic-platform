@@ -9,7 +9,10 @@ File name: `NNNN-short-title.md`. Status: `Proposed`, `Accepted`, `Superseded by
 | ADR | Title | Status |
 | --- | --- | --- |
 | [0001](0001-stack.md) | Platform stack | Accepted |
+| [0002](0002-omm-only.md) | OMM only, never TLE; catalog numbers as 64-bit integers | Accepted |
+| [0003](0003-write-audit-publish.md) | Write-audit-publish via lakeFS branches and merges | Accepted |
 | [0004](0004-screening-parameters.md) | Screening parameters: 30 s steps and 5 km, confirmed with SOCRATES | Accepted |
+| [0005](0005-publish-derived-results-only.md) | Publish only derived results, never raw Space-Track data | Accepted |
 | [0006](0006-catalog-source.md) | Space-Track `gp` as the catalog source | Accepted |
 | [0007](0007-gp-history.md) | GP history: a frozen sample of 463 objects | Accepted |
 | [0008](0008-static-reports.md) | Quarto instead of Evidence for the reports | Accepted |

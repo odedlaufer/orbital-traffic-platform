@@ -1,7 +1,7 @@
 """OMM (Orbit Mean-Elements Message) parsing into a typed Arrow table.
 
 Accepts the JSON form of OMM served by CelesTrak (numbers as numbers) and Space-Track (numbers
-as strings). Catalog numbers are int64 so 6-digit IDs (>= 100000) are first-class (ADR-002).
+as strings). Catalog numbers are int64 so 6-digit IDs (>= 100000) are first-class (ADR-0002).
 TLE input is rejected outright: this project never parses TLEs (FR-CAT3).
 """
 

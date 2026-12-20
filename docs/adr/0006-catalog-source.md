@@ -30,7 +30,7 @@ set of every object in orbit, in OMM JSON.
 - Cadence: at most one `gp` query per hour (Space-Track guideline) at a random minute, never
   :00 or :59; our schedule is every 2 hours, matching the 18 SDS update rate.
 - Branches: `ingest-spacetrack-{snapshot_id}`; bronze: `bronze/gp/spacetrack-gp/{snapshot_id}.json`.
-- Raw Space-Track records stay in the local lake; only derived results are published (ADR-005).
+- Raw Space-Track records stay in the local lake; only derived results are published (ADR-0005).
 
 CelesTrak remains the source for SATCAT (FR-CAT5), SOCRATES (VAL-1) and supplemental groups, and
 its OMM path stays as a cross-check and fallback.

@@ -1,4 +1,4 @@
-"""FR-CAT3 / ADR-002: no TLE parsing anywhere in the codebase.
+"""FR-CAT3 / ADR-0002: no TLE parsing anywhere in the codebase.
 
 Complements the ruff `banned-api` rule (which blocks TLE-only modules) by catching TLE entry
 points that are methods or URL parameters rather than imports.
