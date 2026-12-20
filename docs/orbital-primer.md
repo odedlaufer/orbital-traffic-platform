@@ -10,7 +10,7 @@ bodies, debris) and publishes **general perturbations (GP) element sets**: a com
 of each orbit at a moment called the **epoch**. Each object has a **catalog number** (NORAD ID).
 The 5-digit range ran out in July 2026, so new objects get 6-digit numbers; the legacy
 two-line element (TLE) format cannot hold them, which is why this project reads **OMM**
-(Orbit Mean-Elements Message) only and stores catalog numbers as 64-bit integers (ADR-002).
+(Orbit Mean-Elements Message) only and stores catalog numbers as 64-bit integers (ADR-0002).
 
 ## The elements
 

@@ -1,4 +1,4 @@
-"""Write-audit-publish for ingest branches (FR-WAP1 to FR-WAP3, ADR-003).
+"""Write-audit-publish for ingest branches (FR-WAP1 to FR-WAP3, ADR-0003).
 
 `audit_and_publish` takes an ingest branch through the full gate:
 

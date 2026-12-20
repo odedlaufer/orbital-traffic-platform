@@ -13,7 +13,7 @@ Manoeuvre detection, decay tracking and the storm analysis need past element set
 - the history of an object may be downloaded once, and must then be stored by the user;
 - for many objects or long date ranges, Space-Track points to yearly zip files instead of the API.
 
-Those zip files hold TLEs, which this project never parses (ADR-002). No limit on objects or rows
+Those zip files hold TLEs, which this project never parses (ADR-0002). No limit on objects or rows
 per query is published. Repeated violations can end in account suspension, which would also stop
 the live catalog (ADR-0006).
 
@@ -43,14 +43,14 @@ Backfill a sample of **463 objects** over two years (2024-12-01 to 2026-12-01) t
 - The responses are loaded through the same write-audit-publish gate as the live catalog, into
   their own table `silver/gp_history`, partitioned by month. The live table rewrites its recent
   partitions every two hours; a separate table means a backfill can never conflict with it.
-- Raw responses are never published (ADR-005).
+- Raw responses are never published (ADR-0005).
 
 ## Alternatives considered
 
 | Option | Assessment |
 | --- | --- |
 | 2,000 objects through the API (PRD) | Four times the volume, closer to what Space-Track asks users not to do. Can still be reached by appending to the sample. |
-| Yearly zip files | What Space-Track suggests for bulk, but TLE only. Rejected (ADR-002). |
+| Yearly zip files | What Space-Track suggests for bulk, but TLE only. Rejected (ADR-0002). |
 | Collect history from the live catalog only | No extra requests, but two years until there are two years of data. |
 
 ## Consequences

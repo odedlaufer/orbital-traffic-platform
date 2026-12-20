@@ -15,7 +15,7 @@ Rules enforced here, not left to the caller:
   per minute both together stay far below the account limits.
 
 Credentials come from `.env` (`SPACETRACK_IDENTITY`, `SPACETRACK_PASSWORD`, ENG-3). Raw records
-stay in the local lake (ADR-005).
+stay in the local lake (ADR-0005).
 """
 
 from __future__ import annotations

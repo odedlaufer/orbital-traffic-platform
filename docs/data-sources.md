@@ -78,12 +78,12 @@ violations can lead to permanent suspension.
 **Query patterns.** Combine object IDs into one comma-separated list instead of one query per
 object. Filter to new or propagable data (`decay_date/null-val`, epoch windows). For very large
 history pulls Space-Track points to yearly bundles, but those are TLE files and are not used here
-(ADR-002, OMM only); the API backfill is kept small instead (ADR-0007).
+(ADR-0002, OMM only); the API backfill is kept small instead (ADR-0007).
 
 **Redistribution.** Space-Track grants blanket approval to redistribute basic SSA data with
 citation, but its user agreement also forbids passing on data or derived analysis without
 approval. We take the conservative reading: raw Space-Track records never leave the local lake;
-only derived aggregates and conjunction results are published, with citation (ADR-005). The globe
+only derived aggregates and conjunction results are published, with citation (ADR-0005). The globe
 runs only on the local lake; the README shows a recording of it, pictures from which no record can be
 taken.
 
