@@ -215,6 +215,8 @@ services:
     command: ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8081"]
     ports:
       - "127.0.0.1:8081:8081"
+    volumes:
+      - ./data/state:/app/data/state:ro  # alerts.json, for /alerts
     depends_on:
       lakefs:
         condition: service_healthy

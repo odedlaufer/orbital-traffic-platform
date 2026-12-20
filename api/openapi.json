@@ -20,6 +20,83 @@
         "title": "Alert",
         "type": "object"
       },
+      "AlertChange": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "change": {
+            "examples": [
+              "opened",
+              "cleared"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "name",
+          "subject",
+          "change",
+          "detail"
+        ],
+        "title": "AlertChange",
+        "type": "object"
+      },
+      "Alerts": {
+        "properties": {
+          "changes": {
+            "description": "Openings and clearings of the last 24 hours",
+            "items": {
+              "$ref": "#/components/schemas/AlertChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the checks last ran; null if never",
+            "title": "Checked At"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/OpenAlert"
+            },
+            "title": "Open",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checked_at",
+          "open",
+          "changes"
+        ],
+        "title": "Alerts",
+        "type": "object"
+      },
       "Approach": {
         "properties": {
           "constellation": {
@@ -583,6 +660,41 @@
         "title": "ObjectPosition",
         "type": "object"
       },
+      "OpenAlert": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "name": {
+            "examples": [
+              "Space weather gap"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "subject": {
+            "examples": [
+              "solar wind"
+            ],
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "subject",
+          "detail",
+          "since"
+        ],
+        "title": "OpenAlert",
+        "type": "object"
+      },
       "PopulationAnswer": {
         "properties": {
           "active_payloads": {
@@ -946,6 +1058,25 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/alerts": {
+      "get": {
+        "description": "The platform's alerts (ADR-0017): open ones, and what opened or cleared in 24 h.",
+        "operationId": "alerts_alerts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Alerts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Alerts"
+      }
+    },
     "/conjunctions": {
       "get": {
         "operationId": "conjunctions_conjunctions_get",

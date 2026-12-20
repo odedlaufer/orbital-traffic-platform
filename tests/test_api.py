@@ -17,6 +17,10 @@ import pytest
 from fastapi import FastAPI
 from sgp4.api import jday
 
+from alerts.check import Alert as AlertRule
+from alerts.check import AlertLog
+from alerts.check import save as save_alerts
+from alerts.check import update as update_alerts
 from analytics.population import Inputs
 from api.app import COMMIT_HEADER, create_app
 from api.globe import CESIUM_URL, add_globe
@@ -332,6 +336,40 @@ def test_globe_catalog_as_columns(client: TestClient) -> None:
     assert body["down_unix_s"][rows[25544]] is None
     assert body["down_unix_s"][rows[99001]] == datetime(2026, 12, 15, 7, tzinfo=UTC).timestamp()
     assert 0 < body["ut1_minus_utc_s"] < 0.9
+
+
+def app_with_alerts(log_path: Path) -> FastAPI:
+    return create_app(
+        lambda: FakeLake(lake_state()),
+        lambda: FakeStore(WEATHER),  # type: ignore[arg-type,return-value]
+        refresh_s=None,
+        alerts_log=log_path,
+    )
+
+
+def test_alerts_open_and_of_the_last_day(tmp_path: Path) -> None:
+    log_path = tmp_path / "alerts.json"
+    now = datetime.now(UTC).replace(microsecond=0)
+    gap = AlertRule("Space weather gap", "solar wind", "newest row 12 min ago")
+    storm = AlertRule("Storm", "Kp", "Kp 5.00")
+    log, _ = update_alerts(AlertLog(), [storm], now - timedelta(hours=30))
+    log, _ = update_alerts(log, [gap], now - timedelta(minutes=5))
+    save_alerts(log, log_path)
+
+    with TestClient(app_with_alerts(log_path)) as local:
+        alerts = get(local, "/alerts")
+    with TestClient(app_with_alerts(tmp_path / "none.json")) as empty:
+        nothing = get(empty, "/alerts")
+
+    since = (now - timedelta(minutes=5)).isoformat().replace("+00:00", "Z")
+    assert alerts["open"] == [
+        {"name": gap.name, "subject": gap.subject, "detail": gap.detail, "since": since}
+    ]
+    assert [(c["change"], c["name"]) for c in alerts["changes"]] == [
+        ("opened", "Space weather gap"),  # one run records its openings before its clearings
+        ("cleared", "Storm"),
+    ]
+    assert nothing == {"checked_at": None, "open": [], "changes": []}
 
 
 def test_globe_page_loads_cesium_from_the_cdn_and_the_page_files(client: TestClient) -> None:

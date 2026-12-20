@@ -10,6 +10,7 @@
 !spaceweather/
 !api/
 !globe/
+!alerts/
 globe/propagate
 globe/fixture.py
 globe/web/pkg

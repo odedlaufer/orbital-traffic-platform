@@ -1,0 +1,34 @@
+id: alerts
+namespace: orbits
+description: |
+  The platform's alerts (PRD 7.4, ADR-0017): every 5 minutes, check the catalog's age, blocked
+  merges, the last screening, blocked sources, the solar wind and Kp. Open alerts and their
+  history are kept in data/state/alerts.json; `make alerts` and the API's /alerts show them.
+
+concurrency:
+  limit: 1
+  behavior: CANCEL
+
+tasks:
+  - id: run
+    type: io.kestra.plugin.scripts.shell.Commands
+    timeout: PT2M  # the checks take seconds; Kestra stops the task after this and fails it
+    containerImage: otp-pipeline:dev
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      pullPolicy: NEVER
+      networkMode: orbital-traffic-platform_default
+      volumes:
+        - "{{ envs.otp_home }}/data:/app/data"
+        - "{{ envs.otp_home }}/.env:/app/.env:ro"
+    env:
+      LAKEFS_ENDPOINT: http://lakefs:8000
+      QUESTDB_URL: http://questdb:9000
+    commands:
+      - cd /app && python -m alerts.check
+
+triggers:
+  - id: every_5_minutes
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "*/5 * * * *"
+    timezone: UTC
