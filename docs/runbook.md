@@ -3,6 +3,10 @@
 What to do when something goes wrong, from what was seen on this laptop. Run the commands from the
 repository folder.
 
+Start with `make alerts`: Kestra checks every 5 minutes for a stale catalog, blocked merges, a slow
+or unfinished screening, blocked sources, gaps in the solar wind and storms
+([ADR-0017](adr/0017-local-alerts.md)).
+
 ## A screening hangs, or keeps coming back
 
 **Seen on 2026-12-19.** Screenings ran out of memory in Docker and did not end (fixed since:

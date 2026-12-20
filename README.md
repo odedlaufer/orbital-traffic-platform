@@ -91,6 +91,7 @@ run without changing the result.
 | Validation against CelesTrak SOCRATES | Done |
 | API | Done |
 | 3D globe | Done, local |
+| Alerts | Done, local |
 
 ## Run it
 
@@ -117,7 +118,8 @@ make space-weather              # current solar wind, Kp, alerts and gaps
 make report-preview             # population report in the browser
 ```
 
-After that Kestra keeps everything up to date; its UI is on <http://localhost:8080>. `make help` lists
+After that Kestra keeps everything up to date; its UI is on <http://localhost:8080>. `make alerts`
+shows what needs attention ([ADR-0017](docs/adr/0017-local-alerts.md)). `make help` lists
 all commands, `make check` runs the linters, strict type checks and unit tests.
 
 ## API

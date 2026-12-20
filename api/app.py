@@ -10,7 +10,8 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator, Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path as FilePath
 from typing import Annotated, Protocol
 
 import anyio
@@ -20,6 +21,8 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
 
+from alerts.check import LOG_PATH as ALERTS_LOG
+from alerts.check import load as load_alerts
 from api.globe import add_globe
 from api.positions import NoPositionError, position, speed
 from api.spaceweather import latest
@@ -197,6 +200,27 @@ class Alert(BaseModel):
     headline: str
 
 
+class OpenAlert(BaseModel):
+    name: str = Field(examples=["Space weather gap"])
+    subject: str = Field(examples=["solar wind"])
+    detail: str
+    since: datetime
+
+
+class AlertChange(BaseModel):
+    at: datetime
+    name: str
+    subject: str
+    change: str = Field(examples=["opened", "cleared"])
+    detail: str
+
+
+class Alerts(BaseModel):
+    checked_at: datetime | None = Field(description="When the checks last ran; null if never")
+    open: list[OpenAlert]
+    changes: list[AlertChange] = Field(description="Openings and clearings of the last 24 hours")
+
+
 class SpaceWeather(BaseModel):
     solar_wind: SolarWind | None
     magnetic_field: MagneticField | None
@@ -255,11 +279,27 @@ def _utc(when: datetime | None) -> datetime | None:
     return when.astimezone(UTC) if when.tzinfo else when.replace(tzinfo=UTC)
 
 
+def add_alerts(app: FastAPI, log_path: FilePath) -> None:
+    @app.get("/alerts")
+    def alerts() -> Alerts:
+        """The platform's alerts (ADR-0017): open ones, and what opened or cleared in 24 h."""
+        log = load_alerts(log_path)
+        since = datetime.now(UTC) - timedelta(hours=24)
+        return Alerts(
+            checked_at=log.checked_at,
+            open=[OpenAlert.model_validate(o.model_dump()) for o in log.open.values()],
+            changes=[
+                AlertChange.model_validate(e.model_dump()) for e in log.events if e.at >= since
+            ],
+        )
+
+
 def create_app(
     lake: Callable[[], Lake] = LakeFS,
     store: Callable[[], Store] = Store,
     *,
     refresh_s: float | None = REFRESH_S,
+    alerts_log: FilePath = ALERTS_LOG,
 ) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -426,6 +466,7 @@ def create_app(
         except RuntimeError as exc:  # QuestDB answered with an error; the text names it
             raise HTTPException(503, str(exc)) from exc
 
+    add_alerts(app, alerts_log)
     add_globe(app)
     return app
 

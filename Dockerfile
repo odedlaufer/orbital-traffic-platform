@@ -25,6 +25,7 @@ COPY screening ./screening
 COPY spaceweather ./spaceweather
 COPY api ./api
 COPY globe ./globe
+COPY alerts ./alerts
 # The globe's propagator: the release pinned in globe/release.json, checked by SHA-256 (ADR-0016).
 RUN python -m globe.fetch /app/globe/web/pkg
 

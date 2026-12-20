@@ -17,6 +17,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 import pyarrow as pa
@@ -25,6 +26,8 @@ import pyarrow.compute as pc
 from analytics.population import AnalyticsError, Inputs, read_inputs
 from ingest.lake import LakeSettings, ensure_repository, make_client
 from screening.engine import Settings
+from screening.marker import ScreeningMarker
+from screening.marker import write as write_marker
 from screening.pairs import label_pairs
 from screening.parallel import Screening, screen
 from screening.publish import CO_ORBITING_KMS, Published, publish, screened_before
@@ -134,15 +137,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"nothing new: catalog {inputs.gp_snapshot} was screened before")
         return 0
     settings = Settings(start=inputs.taken_at, hours=args.hours or HORIZON_HOURS)
-    result = screen(select_objects(inputs), settings, args.workers)
-    result = replace(result, conjunctions=label_pairs(result.conjunctions, inputs.satcat))
-    print_screening(result, settings, inputs)
-    if args.hours:
-        print("  not published: --hours is for trying things out")
-        return 0
-    published = publish(repo, inputs, settings, result)
-    print_published(published)
-    return 0 if published.merge_commit else 1
+    started = ScreeningMarker(catalog=inputs.gp_snapshot, started_at=datetime.now(UTC))
+    write_marker(started)
+    outcome = "failed"
+    try:
+        result = screen(select_objects(inputs), settings, args.workers)
+        result = replace(result, conjunctions=label_pairs(result.conjunctions, inputs.satcat))
+        print_screening(result, settings, inputs)
+        if args.hours:
+            print("  not published: --hours is for trying things out")
+            outcome = "not published"
+            return 0
+        published = publish(repo, inputs, settings, result)
+        print_published(published)
+        outcome = "published" if published.merge_commit else "blocked"
+        return 0 if published.merge_commit else 1
+    finally:
+        write_marker(
+            started.model_copy(update={"finished_at": datetime.now(UTC), "outcome": outcome})
+        )
 
 
 if __name__ == "__main__":
