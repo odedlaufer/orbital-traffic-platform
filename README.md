@@ -6,6 +6,11 @@ like code, and predicts every close approach in low Earth orbit for the next 72 
 
 > Results are analytical only and must not be used for operational collision avoidance.
 
+![The 3D globe: 32,725 objects coloured by type, close approaches under 1 km as rings where two objects meet](docs/images/globe.webp)
+
+*The local [globe](#globe) with the catalog of 2026-12-20, from 09:00 UTC, 12 seconds of orbit per
+frame; recorded frame by frame in headless Chrome.*
+
 ## Results
 
 From the catalog of 2026-12-15 and the history since December 2024:
@@ -23,6 +28,9 @@ From the catalog of 2026-12-15 and the history since December 2024:
   objects pass each other at random, and it stays level over the three days.
 - **16,952 working satellites, two thirds of them Starlinks.** 1,660 objects already have a 6-digit
   catalog number, which the old TLE format cannot hold; this platform never uses TLE.
+- **A 3D globe of all 32,725 objects is ready in 1.5 s.** Positions are computed in the browser by
+  SGP4 in Rust compiled to WebAssembly and match the API's to within a metre; the target was 3 s
+  ([ADR-0016](docs/adr/0016-globe-propagator.md)).
 - **An API answers in under 4 ms.** Objects, positions, close approaches, population and space weather
   for 32,715 objects, measured on 2026-12-18 at the 95th percentile on the laptop; the target was 300 ms
   ([ADR-0015](docs/adr/0015-api.md)).

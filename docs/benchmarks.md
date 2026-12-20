@@ -84,6 +84,12 @@ every event ([ADR-0004](adr/0004-screening-parameters.md)).
 The comparison earlier that day had 70,202 events. In between, newer data had changed the element sets
 of 142 objects in the lake, and one event could no longer be compared with the same ones.
 
+## Globe
+
+On 2026-12-20, in Chrome on the laptop with CesiumJS from jsDelivr, the globe was ready 1.5 s after it
+was asked for: the catalog of 00:01 UTC, 32,725 objects. The page measures this itself and shows it.
+The PRD asks for less than 3 s ([ADR-0016](adr/0016-globe-propagator.md)).
+
 ## API latency
 
 200 requests per endpoint with varied parameters, one after the other, on 2026-12-18 with

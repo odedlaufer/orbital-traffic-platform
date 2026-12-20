@@ -83,7 +83,9 @@ history pulls Space-Track points to yearly bundles, but those are TLE files and 
 **Redistribution.** Space-Track grants blanket approval to redistribute basic SSA data with
 citation, but its user agreement also forbids passing on data or derived analysis without
 approval. We take the conservative reading: raw Space-Track records never leave the local lake;
-only derived aggregates and conjunction results are published, with citation (ADR-005).
+only derived aggregates and conjunction results are published, with citation (ADR-005). The globe
+runs only on the local lake; the README shows a recording of it, pictures from which no record can be
+taken.
 
 **What this means for our code.**
 - A client-side limiter that stays under both global windows.
