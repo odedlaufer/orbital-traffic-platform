@@ -76,6 +76,8 @@ globe runs locally against the local API and is not published with its data.
   758 MB while it loaded six new commits in a row, 780 MB at most. `/globe/catalog` is 2.9 MB, 0.94 MB
   compressed, and takes 0.14 to 0.2 s once per commit.
 - The screening does not use the rule for coming down yet.
+- On the laptop, with CesiumJS from jsDelivr, on 2026-12-20: ready in 1.5 s for the catalog of 00:01
+  UTC, 32,725 objects, 32,720 of them with a position at the shown time.
 - Measured with the page in headless Chrome (software WebGL, two cores) on a lake of full size
   (29,393 objects), CesiumJS served locally: ready 0.9 to 1.1 s after the page was asked for, against
   a target of 3 s; the positions of all objects take 10 to 13 ms per update. Where the page draws an
