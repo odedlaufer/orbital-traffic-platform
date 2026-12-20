@@ -163,6 +163,7 @@ def test_server_error_at_login_is_transient(tmp_path: Path, status: int) -> None
     assert isinstance(client.fetch_gp(), Fetched)
 
 
+@pytest.mark.chaos("CH-1")
 @pytest.mark.parametrize("status", [401, 403, 429])
 def test_refusal_blocks_and_still_logs_out(tmp_path: Path, status: int) -> None:
     clock = Clock()

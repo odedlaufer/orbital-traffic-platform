@@ -294,6 +294,7 @@ def test_ray_gives_the_same_result_as_one_core() -> None:
     assert (alone.workers, parallel.workers) == (1, 2)
 
 
+@pytest.mark.chaos("CH-4")
 def test_a_dead_worker_is_run_again_with_the_same_result(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

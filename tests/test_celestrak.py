@@ -143,6 +143,7 @@ def test_next_cycle_sends_conditional_request_and_handles_304(tmp_path: Path) ->
     assert state.etag == '"v1"'
 
 
+@pytest.mark.chaos("CH-1")
 @pytest.mark.parametrize("status", [301, 403, 404, 429, 500, 503])
 def test_any_refusal_blocks_the_group_without_retry(tmp_path: Path, status: int) -> None:
     clock = Clock()

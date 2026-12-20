@@ -120,6 +120,7 @@ def test_failed_announcement_keeps_the_merge_and_is_reported(
     assert repo.branch("main").object("bronze/gp/g/20261129T093000Z.json").exists()
 
 
+@pytest.mark.chaos("CH-2")
 def test_half_the_objects_missing_is_blocked_and_main_untouched(
     repo: lakefs.Repository, tmp_path: Path
 ) -> None:  # CH-2
@@ -168,6 +169,7 @@ def test_reentry_of_a_six_digit_object_does_not_block(
     assert dq09.detail.endswith(f"missing: {gone}")
 
 
+@pytest.mark.chaos("CH-3")
 def test_impossible_orbit_is_quarantined_and_merge_proceeds(
     repo: lakefs.Repository, tmp_path: Path
 ) -> None:  # CH-3

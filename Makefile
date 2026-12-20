@@ -4,7 +4,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose --profile lake --profile stream --profile orchestrate --profile serve
 export OTP_HOME := $(CURDIR)
 
-.PHONY: help setup lint format typecheck test test-integration check env up down ps logs lake-init ingest validate publish cleanup
+.PHONY: help setup lint format typecheck test test-integration chaos check env up down ps logs lake-init ingest validate publish cleanup
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -31,6 +31,9 @@ test: ## Unit tests (no services needed)
 
 test-integration: .env ## Integration tests against the running stack
 	uv run --frozen pytest -m integration
+
+chaos: .env ## Fault tests CH-1 to CH-5, unit and integration (make up first; docs/fault-tests.md)
+	uv run --frozen pytest -m chaos
 
 check: lint typecheck test ## Lint, type check and test
 

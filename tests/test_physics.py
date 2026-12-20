@@ -81,6 +81,7 @@ class TestGeometry:
 
 
 class TestRejections:
+    @pytest.mark.chaos("CH-3")
     @pytest.mark.parametrize(
         ("overrides", "reason"),
         [

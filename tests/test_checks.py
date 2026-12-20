@@ -64,6 +64,7 @@ class TestPayload:
         assert result.passed is passed
         assert result.observed["previous_records"] == 100
 
+    @pytest.mark.chaos("CH-2")
     def test_half_the_objects_missing_blocks(self) -> None:  # CH-2
         [result] = check_payload("active", payload(50), payload(100))
 

@@ -74,6 +74,7 @@ def test_older_unmerged_branch_is_left_alone(repo: lakefs.Repository, tmp_path: 
     assert older.branch in ingest_branches(repo)
 
 
+@pytest.mark.chaos("CH-1")
 def test_refusal_exits_2_without_a_branch(repo: lakefs.Repository, tmp_path: Path) -> None:
     refused = client(tmp_path, status=403)
 

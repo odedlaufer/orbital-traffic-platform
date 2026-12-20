@@ -154,6 +154,7 @@ local lake and is not published.
 - [Benchmarks](docs/benchmarks.md)
 - [Data sources](docs/data-sources.md): rate limits and how the code keeps them
 - [Runbook](docs/runbook.md): what to do when something goes wrong
+- [Fault tests](docs/fault-tests.md): the five faults of the PRD and how the platform handles them
 
 ## Data use
 
