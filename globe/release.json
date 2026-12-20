@@ -1,0 +1,8 @@
+{
+  "repository": "odedlaufer/orbital-traffic-platform",
+  "tag": "propagate-97253d1354da",
+  "sha256": {
+    "propagate.js": "292ffbe112286714151a68f2afdb135adfeddc7a51d1461abd896b41784e7da2",
+    "propagate_bg.wasm": "8da945b67247ed2dceb620084e07ee5fa5bd58e541e079e1107f4b14acb731a9"
+  }
+}

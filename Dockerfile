@@ -24,6 +24,9 @@ COPY analytics ./analytics
 COPY screening ./screening
 COPY spaceweather ./spaceweather
 COPY api ./api
+COPY globe ./globe
+# The globe's propagator: the release pinned in globe/release.json, checked by SHA-256 (ADR-0016).
+RUN python -m globe.fetch /app/globe/web/pkg
 
 # Source state (rate limits, blocks) lives in /app/data, bind-mounted from the host's data/.
 # Ray keeps the token of its local cluster in the home folder.

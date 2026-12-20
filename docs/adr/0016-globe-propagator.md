@@ -36,7 +36,15 @@ globe runs locally against the local API and is not published with its data.
   laptop. After a merge to `main` that changes it, the checked build is published as a release,
   `propagate-<commit>`, with the SHA-256 of its two files; the API image downloads one pinned release
   and checks those sums.
-- **CesiumJS draws the globe** (the next pull request).
+- **CesiumJS draws the globe**, served by the API at `/globe`. CesiumJS 1.148.1 comes from jsDelivr
+  and uses the Natural Earth II imagery it ships, so no Cesium ion account is needed. The page takes
+  the element sets from `/globe/catalog`, the close approaches under 1 km from `/conjunctions`, and an
+  object's details from `/objects/{id}`. The time slider covers the 72 hours screened from the
+  catalog's time.
+- **A close approach is drawn around its TCA**, from 10 minutes before to 10 after: a ring where the
+  two objects meet, computed by the propagator for just that pair, and a line from each object.
+- **Colours by type** come from the first three slots of the reference palette, which pass every
+  colour-vision check as a set on a dark background; unknown objects are grey.
 
 ## Deviations from the PRD
 
@@ -68,3 +76,8 @@ globe runs locally against the local API and is not published with its data.
   758 MB while it loaded six new commits in a row, 780 MB at most. `/globe/catalog` is 2.9 MB, 0.94 MB
   compressed, and takes 0.14 to 0.2 s once per commit.
 - The screening does not use the rule for coming down yet.
+- Measured with the page in headless Chrome (software WebGL, two cores) on a lake of full size
+  (29,393 objects), CesiumJS served locally: ready 0.9 to 1.1 s after the page was asked for, against
+  a target of 3 s; the positions of all objects take 10 to 13 ms per update. Where the page draws an
+  object agrees with the API's position to 0.4 m; for all 304 approaches in an hour, the two objects
+  are as far apart in the browser at TCA as the screening says, to 0.6 m.

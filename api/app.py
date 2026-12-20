@@ -20,6 +20,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
 
+from api.globe import add_globe
 from api.positions import NoPositionError, position, speed
 from api.spaceweather import latest
 from api.state import LakeState, NotInLakeError, load_state
@@ -425,6 +426,7 @@ def create_app(
         except RuntimeError as exc:  # QuestDB answered with an error; the text names it
             raise HTTPException(503, str(exc)) from exc
 
+    add_globe(app)
     return app
 
 

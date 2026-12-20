@@ -148,7 +148,7 @@ benchmark: .env ## Time the screening on the newest catalog, about 15 min: [ONLY
 benchmark-step-size: .env ## Compare steps of 30, 60 and 120 s with the saved SOCRATES report (BM-4)
 	uv run --frozen python -m validation.step_size
 
-.PHONY: api-openapi api-latency globe-fixture
+.PHONY: api-openapi api-latency globe-fixture globe
 
 api-openapi: ## Write api/openapi.json again after a deliberate change of the API
 	uv run --frozen python -m api.openapi
@@ -158,6 +158,9 @@ api-latency: ## Measure the latency of the running API (target: p95 below 300 ms
 
 globe-fixture: ## Write the positions the Rust propagator must reproduce, after a deliberate change
 	uv run --frozen python -m globe.fixture
+
+globe: ## Open the 3D globe in the browser (served by the API: make up first)
+	@open http://127.0.0.1:8081/globe 2>/dev/null || xdg-open http://127.0.0.1:8081/globe
 
 .PHONY: report-data report report-preview report-publish doc-images
 
