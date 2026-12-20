@@ -94,4 +94,5 @@ pythonpath = ["."]
 addopts = "-ra --strict-markers --strict-config"
 markers = [
     "integration: needs the compose stack running (`make up`)",
+    "chaos(id): fault test CH-1 to CH-5 of the PRD (`make chaos`, docs/fault-tests.md)",
 ]

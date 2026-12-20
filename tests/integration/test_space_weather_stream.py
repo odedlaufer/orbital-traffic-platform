@@ -127,6 +127,48 @@ def test_rows_wait_in_nats_until_they_are_stored(
     wait_for(store, f"SELECT count() AS rows FROM {table}", [{"rows": 5}])
 
 
+@pytest.mark.chaos("CH-5")
+def test_consumer_down_for_30_minutes_catches_up_without_duplicates(
+    channel: Channel, store: Store
+) -> None:
+    table = store.table("solar_wind_plasma")
+    before = [message(channel, plasma(m, 400.0)) for m in range(35, 40)]
+    during = [message(channel, plasma(m, 410.0)) for m in range(30)]  # one row a minute
+
+    async def scenario() -> tuple[int, int, int, float]:
+        consumer = await nats.connect(NatsSettings().url)
+        subscription = await subscribe(consumer.jetstream(), channel)
+        await send(consumer.jetstream(), channel, before)
+        first = await consume_batch(subscription, channel, store, WAIT_S)
+        await consumer.close()  # the consumer is down
+
+        poller = await nats.connect(NatsSettings().url)
+        js = poller.jetstream()
+        new = await send(js, channel, before + during)  # the files overlap: earlier rows again
+        max_age = (await js.stream_info(channel.stream)).config.max_age or 0.0
+        await poller.close()
+
+        back = await nats.connect(NatsSettings().url)  # the consumer is back, same durable name
+        subscription = await subscribe(back.jetstream(), channel)
+        caught_up = 0
+        while batch := await consume_batch(subscription, channel, store, WAIT_S):
+            caught_up += batch
+        await back.close()
+        return first, new, caught_up, max_age
+
+    first, new, caught_up, max_age = asyncio.run(scenario())
+
+    assert (first, new, caught_up) == (5, 30, 30)
+    assert max_age >= 30 * 60, (
+        "the stream keeps messages for at least the time the consumer is down"
+    )
+    wait_for(
+        store,
+        f"SELECT count() AS rows, count_distinct(ts) AS minutes FROM {table}",
+        [{"rows": 35, "minutes": 35}],
+    )
+
+
 def test_unreadable_message_does_not_stop_the_others(channel: Channel, store: Store) -> None:
     broken = Message(f"{channel.prefix}.solar_wind.plasma", b"{}", "broken")
     unknown = Message(f"{channel.prefix}.unknown", b"{}", "unknown")
