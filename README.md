@@ -1,5 +1,7 @@
 # Orbital Traffic & Space Weather Platform
 
+[![ci](https://github.com/odedlaufer/orbital-traffic-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/odedlaufer/orbital-traffic-platform/actions/workflows/ci.yml)
+
 More than 32,000 tracked objects orbit the Earth, and over half of the working satellites belong to
 one company. This platform downloads the full public catalog every two hours, checks it, versions it
 like code, and predicts every close approach in low Earth orbit for the next 72 hours, on one laptop.
@@ -92,6 +94,8 @@ run without changing the result.
 | API | Done |
 | 3D globe | Done, local |
 | Alerts | Done, local |
+| SLO report (`make demo`) | Done |
+| Continuous integration | Done, every pull request |
 
 ## Run it
 
@@ -116,11 +120,18 @@ make validate-socrates          # compare them with the newest SOCRATES report
 make space-weather-history      # Kp and hourly solar wind since 2016
 make space-weather              # current solar wind, Kp, alerts and gaps
 make report-preview             # population report in the browser
+make demo                       # the SLOs of the PRD, measured now
 ```
 
 After that Kestra keeps everything up to date; its UI is on <http://localhost:8080>. `make alerts`
 shows what needs attention ([ADR-0017](docs/adr/0017-local-alerts.md)). `make help` lists
 all commands, `make check` runs the linters, strict type checks and unit tests.
+
+`make demo` measures the service levels of the PRD on the running platform: catalog freshness,
+completeness, 6-digit coverage, physics checks, screening runtime, SOCRATES recall and miss distance,
+space weather delay and completeness, and API latency. Each line names its source, and a source
+with nothing in it yet is shown as not measured rather than passed. The globe measures its own
+load time in the browser.
 
 ## API
 

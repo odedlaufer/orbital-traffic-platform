@@ -36,7 +36,7 @@ saves 4% on top of the tree. That is not worth a margin that has to be right, so
 
 Up to 4 workers the result is close to perfect: about 7 seconds, such as starting Ray and merging
 the results, do not get shorter. Beyond that the cores slow each other down, and only 10 of the 14
-are fast ones. The automatic runs use 2 workers, 106 seconds here: with 4, Ray ran out of memory in
+are fast ones. The automatic runs use 1 worker, 206 seconds here: with 2 and 4, Ray ran out of memory in
 Docker next to the other services ([ADR-0010](adr/0010-ray-in-process.md)). The target in the
 requirements was 30 minutes.
 

@@ -50,6 +50,9 @@ The screening starts a local Ray instance, uses it and stops it.
   in Docker's 6 GB (Ray's memory monitor named in the log of one, Docker's out-of-memory mark on the
   others). They did not end and held their memory; Docker stopped answering on some ports until
   they were stopped. Ray's default, reproduced while writing the test, repeats such a task without end.
+- 1 worker since 2026-12-20. That day the other services held about 3.6 GB of Docker's 5.8 GB, and
+  Ray's memory monitor killed a run with 2 workers. With 1 worker the same catalog took 3.8 minutes,
+  well inside the 30 of the requirements; the time limit below still applies.
 - The task has a time limit of 20 minutes, after which Kestra fails it. Whether Kestra also stops
   the container is not documented; the change above makes the run itself end. Runs that Kestra
   still held afterwards: [runbook](../runbook.md).

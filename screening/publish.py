@@ -27,6 +27,7 @@ from analytics.population import Inputs
 from ingest.bronze import JSON, snapshot_id
 from ingest.lake import put_object
 from ingest.silver import PARQUET, to_parquet
+from screening import tables
 from screening.engine import Settings
 from screening.pairs import SQL_DIR
 from screening.parallel import Screening
@@ -46,7 +47,7 @@ class Published:
 
 
 def table_path(table: str, inputs: Inputs) -> str:
-    return f"gold/{table}/catalog={inputs.gp_snapshot}/data.parquet"
+    return tables.table_path(table, inputs.gp_snapshot)
 
 
 def screened_before(ref: lakefs.Reference, inputs: Inputs) -> bool:

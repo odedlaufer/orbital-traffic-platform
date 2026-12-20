@@ -3,8 +3,8 @@ namespace: orbits
 description: |
   Screens the newest catalog for close approaches when one is merged into main (FR-SCR1).
   Every `catalog.merged` event on NATS starts an execution; a catalog that was screened before is
-  skipped, e.g. after a SATCAT merge. Runs in the pipeline image on 2 cores: with 4, Ray ran out
-  of memory in Docker next to the other services (ADR-0010). Exit code 1 means that a check blocked
+  skipped, e.g. after a SATCAT merge. Runs in the pipeline image on 1 core: with 2 and 4, Ray ran
+  out of memory in Docker next to the other services (ADR-0010). Exit code 1 means that a check blocked
   the result.
 
 # Events of the integration tests use the same subject with other repositories. They cannot be
@@ -30,7 +30,7 @@ tasks:
       LAKEFS_ENDPOINT: http://lakefs:8000
       NATS_URL: nats://nats:4222
     commands:
-      - cd /app && python -m screening.run --if-new --workers 2
+      - cd /app && python -m screening.run --if-new --workers 1
 
 triggers:
   - id: catalog_merged

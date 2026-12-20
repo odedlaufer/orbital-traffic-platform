@@ -1,8 +1,10 @@
 name: ci
 
-# Manual only for now (Actions tab or `gh workflow run ci`). Switch to
-# `pull_request` + `push: [main]` once the pipeline settles (PRD 8.3).
+# Every pull request and every push to main (PRD 8.3); `gh workflow run ci` still works.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -47,16 +49,18 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --frozen
 
-      - name: Start lake stack
-        run: make up
+      - name: Start lake and stream (no Kestra, so no scheduled ingests)
+        run: make up-test
 
       - name: Integration tests
         run: make test-integration
 
       - name: Stack logs
         if: failure()
-        run: docker compose --profile lake logs --no-color --tail=200
+        env:
+          OTP_HOME: ${{ github.workspace }}
+        run: docker compose --profile lake --profile stream logs --no-color --tail=200
 
       - name: Tear down
         if: always()
-        run: docker compose --profile lake down --volumes
+        run: make down
