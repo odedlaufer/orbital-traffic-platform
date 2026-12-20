@@ -9,4 +9,8 @@
 !screening/
 !spaceweather/
 !api/
+!globe/
+globe/propagate
+globe/fixture.py
+globe/web/pkg
 **/__pycache__

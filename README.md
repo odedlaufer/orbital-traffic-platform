@@ -82,7 +82,7 @@ run without changing the result.
 | Manoeuvre detection | Done |
 | Validation against CelesTrak SOCRATES | Done |
 | API | Done |
-| 3D globe | Next |
+| 3D globe | Done, local |
 
 ## Run it
 
@@ -125,6 +125,18 @@ curl "localhost:8081/conjunctions?object=25544&max_km=2"   # its close approache
 curl localhost:8081/population
 curl localhost:8081/space-weather/latest
 ```
+
+## Globe
+
+`make globe` opens <http://localhost:8081/globe>: every object of the newest catalog on a 3D globe,
+coloured by type, with a time slider over the 72 hours of the screening. Close approaches under 1 km
+show around their time of closest approach as a ring where the two objects meet and a line from each.
+Click an object for its details.
+
+The positions are computed in the browser by SGP4 in Rust, compiled to WebAssembly on GitHub
+([ADR-0016](docs/adr/0016-globe-propagator.md)); they match the API's to within a metre. CesiumJS
+comes from a public CDN with the imagery it ships, so no account is needed. The globe runs on the
+local lake and is not published.
 
 ## Documentation
 

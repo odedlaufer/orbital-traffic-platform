@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Orbital traffic: globe</title>
+    <link rel="icon" href="data:,">
+    <script>window.CESIUM_BASE_URL = "__CESIUM__";</script>
+    <link rel="stylesheet" href="__CESIUM__Widgets/widgets.css">
+    <script src="__CESIUM__Cesium.js"></script>
+    <link rel="stylesheet" href="/globe/static/globe.css">
+  </head>
+  <body>
+    <div id="globe"></div>
+    <aside id="panel" aria-live="polite">
+      <h1>Orbital traffic</h1>
+      <p id="status">Loading the catalog and the propagator…</p>
+      <ul id="legend"></ul>
+      <p id="approaches"></p>
+      <section id="details" hidden></section>
+      <p class="note">Positions are computed in the browser (SGP4 in WebAssembly, ADR-0016) from
+        the element sets of the lake commit named above. Data: Space-Track.org, CelesTrak. Not for
+        operational use.</p>
+    </aside>
+    <script type="module" src="/globe/static/globe.js"></script>
+  </body>
+</html>

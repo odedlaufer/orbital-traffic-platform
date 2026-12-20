@@ -6,6 +6,7 @@ import json
 import warnings
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -13,10 +14,12 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
+from fastapi import FastAPI
 from sgp4.api import jday
 
 from analytics.population import Inputs
 from api.app import COMMIT_HEADER, create_app
+from api.globe import CESIUM_URL, add_globe
 from api.openapi import SNAPSHOT, description, render
 from api.positions import TIMESCALE
 from api.state import Approaches, LakeState, NotInLakeError, Population
@@ -329,6 +332,35 @@ def test_globe_catalog_as_columns(client: TestClient) -> None:
     assert body["down_unix_s"][rows[25544]] is None
     assert body["down_unix_s"][rows[99001]] == datetime(2026, 12, 15, 7, tzinfo=UTC).timestamp()
     assert 0 < body["ut1_minus_utc_s"] < 0.9
+
+
+def test_globe_page_loads_cesium_from_the_cdn_and_the_page_files(client: TestClient) -> None:
+    page = client.get("/globe")
+
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    assert "__CESIUM__" not in page.text
+    assert f'<script src="{CESIUM_URL}Cesium.js">' in page.text
+    assert '<script type="module" src="/globe/static/globe.js">' in page.text
+    script = client.get("/globe/static/globe.js")
+    assert script.status_code == 200
+    assert 'from "/globe/static/pkg/propagate.js"' in script.text
+    assert client.get("/globe/static/globe.css").status_code == 200
+    assert client.get("/globe/static/missing.js").status_code == 404
+
+
+def test_globe_page_with_another_cesium_url(tmp_path: Path) -> None:
+    (tmp_path / "index.html").write_text('<script src="__CESIUM__Cesium.js"></script>')
+    app = FastAPI()
+    add_globe(app, web=tmp_path, cesium_url="http://127.0.0.1:9999/Cesium/")
+
+    with TestClient(app) as local:
+        assert (
+            local.get("/globe").text
+            == '<script src="http://127.0.0.1:9999/Cesium/Cesium.js"></script>'
+        )
+    with pytest.raises(ValueError, match="must end with"):
+        add_globe(FastAPI(), web=tmp_path, cesium_url="http://127.0.0.1:9999/Cesium")
 
 
 # ---------------------------------------------------------------- population and weather

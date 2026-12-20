@@ -22,6 +22,7 @@ htmlcov/
 # Rust build output of the globe's propagator
 /globe/propagate/target/
 /globe/propagate/pkg*/
+/globe/web/pkg/
 
 # Local data: raw downloads are never committed
 /data/
